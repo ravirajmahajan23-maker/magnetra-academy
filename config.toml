@@ -1,0 +1,13 @@
+project_id = "magnetra-academy"
+
+[functions.owner-status]
+verify_jwt = false
+
+[functions.register-student]
+verify_jwt = false
+
+[functions.claim-owner]
+verify_jwt = false
+
+[functions.login]
+verify_jwt = false
