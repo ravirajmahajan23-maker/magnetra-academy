@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';}.
+import { useCallback, useEffect, useMemo, useState } from 'react';
 export default function App() {
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
