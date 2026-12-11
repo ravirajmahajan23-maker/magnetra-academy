@@ -1,4 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Activity, ArrowLeft, ArrowRight, Award, BookOpen, Boxes, Calculator, Check, ChevronRight, CircleHelp, Clock3, Cpu, GraduationCap, Layers3, LogOut, Menu, Search, ShieldCheck, Sparkles, Users, X } from 'lucide-react';
+import { gsap } from 'gsap';
+import AuthScreen from './components/AuthScreen.jsx';
+import ThreeHero from './components/ThreeHero.jsx';
+import { courseCategories, starterExam } from './data/course.js';
+import { isSupabaseConfigured, supabase } from './lib/supabase.js';
+
+const categoryIcons = { activity: Activity, box: Boxes, layers: Layers3, sparkles: Sparkles, workflow: Cpu, calculator: Calculator };
+
+export default function App() {
 export default function App() {
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
