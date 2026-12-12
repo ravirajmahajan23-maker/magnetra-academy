@@ -12,6 +12,7 @@ export default function ThreeHero({ compact = false }) {
     scene.fog = new THREE.FogExp2(0x07111f, 0.075);
     const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
     camera.position.set(5.4, 3.4, 8.6);
+    camera.lookAt(0, 0, 0);
 
     const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
