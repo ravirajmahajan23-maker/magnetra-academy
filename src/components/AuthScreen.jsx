@@ -10,7 +10,8 @@ import {
   ShieldCheck,
   Sparkles,
   UserRound,
-  UserPlus
+  UserPlus,
+  Mail
 } from 'lucide-react';
 
 import ThreeHero from './ThreeHero.jsx';
@@ -23,6 +24,7 @@ export default function AuthScreen({
   onStudentRegister,
   onLogin,
   onOwnerClaim,
+  onPasswordResetRequest,
   busy,
   backendReady
 }) {
@@ -71,6 +73,44 @@ export default function AuthScreen({
       return;
     }
 
+    if (!backendReady) {
+      setNotice({
+        type: 'error',
+        text: 'Connect Supabase first. Follow SETUP.md in the project folder.'
+      });
+      return;
+    }
+
+    // Password recovery request
+    if (mode === 'student-forgot-password') {
+      try {
+        if (!onPasswordResetRequest) {
+          throw new Error('Password recovery is not connected yet.');
+        }
+
+        const result = await onPasswordResetRequest({
+          email: cleanUsername
+        });
+
+        if (result?.error) {
+          throw new Error(result.error);
+        }
+
+        setNotice({
+          type: 'success',
+          text: result?.message ||
+            'If an account exists with this email, a recovery link will be sent.'
+        });
+      } catch (error) {
+        setNotice({
+          type: 'error',
+          text: error.message || 'Could not request a password reset.'
+        });
+      }
+
+      return;
+    }
+
     if (password.length < 10) {
       setNotice({
         type: 'error',
@@ -96,14 +136,6 @@ export default function AuthScreen({
       setNotice({
         type: 'error',
         text: 'Complete the CAPTCHA before continuing.'
-      });
-      return;
-    }
-
-    if (!backendReady) {
-      setNotice({
-        type: 'error',
-        text: 'Connect Supabase first. Follow SETUP.md in the project folder.'
       });
       return;
     }
@@ -170,6 +202,8 @@ export default function AuthScreen({
       ? 'Claim the owner account'
       : mode === 'owner-login'
       ? 'Owner access'
+      : mode === 'student-forgot-password'
+      ? 'Reset your password'
       : 'Welcome back';
 
   const subtitle =
@@ -179,7 +213,11 @@ export default function AuthScreen({
       ? 'One-time setup. This option closes after the first owner account is claimed.'
       : mode === 'owner-login'
       ? 'Private sign-in for the single registered owner.'
+      : mode === 'student-forgot-password'
+      ? 'Enter your registered email address to request a recovery link.'
       : 'Sign in with your MAGNETRA email address.';
+
+  const isForgotMode = mode === 'student-forgot-password';
 
   return (
     <main className="auth-page">
@@ -299,93 +337,101 @@ export default function AuthScreen({
                 />
               </div>
 
-              <label htmlFor="user-password">PASSWORD</label>
-
-              <div className="input-shell">
-                <LockKeyhole size={16} />
-
-                <input
-                  id="user-password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete={
-                    mode.includes('login')
-                      ? 'current-password'
-                      : 'new-password'
-                  }
-                  placeholder="Minimum 10 characters"
-                  required
-                />
-
-                <button
-                  className="show-password"
-                  type="button"
-                  onClick={() => setShowPassword((value) => !value)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                >
-                  {showPassword ? (
-                    <EyeOff size={16} />
-                  ) : (
-                    <Eye size={16} />
-                  )}
-                </button>
-              </div>
-
-              {(mode === 'student-signup' || mode === 'owner-setup') && (
+              {!isForgotMode && (
                 <>
-                  <label htmlFor="confirm-password">
-                    CONFIRM PASSWORD
-                  </label>
+                  <label htmlFor="user-password">PASSWORD</label>
 
                   <div className="input-shell">
                     <LockKeyhole size={16} />
 
                     <input
-                      id="confirm-password"
-                      value={confirmPassword}
-                      onChange={(event) =>
-                        setConfirmPassword(event.target.value)
+                      id="user-password"
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete={
+                        mode.includes('login')
+                          ? 'current-password'
+                          : 'new-password'
                       }
-                      type="password"
-                      autoComplete="new-password"
-                      placeholder="Enter password again"
+                      placeholder="Minimum 10 characters"
                       required
                     />
+
+                    <button
+                      className="show-password"
+                      type="button"
+                      onClick={() => setShowPassword((value) => !value)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPassword ? (
+                        <EyeOff size={16} />
+                      ) : (
+                        <Eye size={16} />
+                      )}
+                    </button>
                   </div>
+
+                  {(mode === 'student-signup' || mode === 'owner-setup') && (
+                    <>
+                      <label htmlFor="confirm-password">
+                        CONFIRM PASSWORD
+                      </label>
+
+                      <div className="input-shell">
+                        <LockKeyhole size={16} />
+
+                        <input
+                          id="confirm-password"
+                          value={confirmPassword}
+                          onChange={(event) =>
+                            setConfirmPassword(event.target.value)
+                          }
+                          type="password"
+                          autoComplete="new-password"
+                          placeholder="Enter password again"
+                          required
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  {mode === 'owner-setup' && (
+                    <>
+                      <label htmlFor="owner-key">
+                        ONE-TIME OWNER SETUP KEY
+                      </label>
+
+                      <div className="input-shell">
+                        <ShieldCheck size={16} />
+
+                        <input
+                          id="owner-key"
+                          value={setupKey}
+                          onChange={(event) => setSetupKey(event.target.value)}
+                          type="password"
+                          placeholder="Private setup key"
+                          required
+                        />
+                      </div>
+                    </>
+                  )}
                 </>
               )}
 
-              {mode === 'owner-setup' && (
+              {!isForgotMode && (
                 <>
-                  <label htmlFor="owner-key">
-                    ONE-TIME OWNER SETUP KEY
-                  </label>
+                  <label>SECURITY CHECK</label>
 
-                  <div className="input-shell">
-                    <ShieldCheck size={16} />
-
-                    <input
-                      id="owner-key"
-                      value={setupKey}
-                      onChange={(event) => setSetupKey(event.target.value)}
-                      type="password"
-                      placeholder="Private setup key"
-                      required
+                  <div className="captcha-panel">
+                    <Turnstile
+                      key={captchaRound}
+                      siteKey={siteKey}
+                      onToken={handleCaptcha}
                     />
                   </div>
                 </>
               )}
-
-              <label>SECURITY CHECK</label>
-
-              <div className="captcha-panel">
-                <Turnstile
-                  key={captchaRound}
-                  siteKey={siteKey}
-                  onToken={handleCaptcha}
-                />
-              </div>
 
               {notice && (
                 <div
@@ -406,16 +452,26 @@ export default function AuthScreen({
               <button
                 className="primary-button auth-submit"
                 type="submit"
-                disabled={busy || !captchaToken || !backendReady}
+                disabled={
+                  busy ||
+                  !backendReady ||
+                  (!isForgotMode && !captchaToken)
+                }
               >
                 {busy ? (
                   <span className="spinner" />
                 ) : (
                   <>
-                    {mode === 'student-signup' || mode === 'owner-setup'
+                    {isForgotMode
+                      ? 'Send recovery link'
+                      : mode === 'student-signup' || mode === 'owner-setup'
                       ? 'Create account'
                       : 'Sign in'}
-                    <ArrowRight size={17} />
+                    {isForgotMode ? (
+                      <Mail size={17} />
+                    ) : (
+                      <ArrowRight size={17} />
+                    )}
                   </>
                 )}
               </button>
@@ -423,11 +479,29 @@ export default function AuthScreen({
 
             <div className="auth-switches">
               {mode === 'student-login' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => changeMode('student-forgot-password')}
+                  >
+                    Forgot password?
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => changeMode('student-signup')}
+                  >
+                    <UserPlus size={15} /> New student? Create an account
+                  </button>
+                </>
+              )}
+
+              {isForgotMode && (
                 <button
                   type="button"
-                  onClick={() => changeMode('student-signup')}
+                  onClick={() => changeMode('student-login')}
                 >
-                  <UserPlus size={15} /> New student? Create an account
+                  Back to student login
                 </button>
               )}
 
