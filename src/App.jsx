@@ -8,8 +8,6 @@ import { isSupabaseConfigured, supabase } from './lib/supabase.js';
 
 const categoryIcons = { activity: Activity, box: Boxes, layers: Layers3, sparkles: Sparkles, workflow: Cpu, calculator: Calculator };
 
-const categoryIcons = { activity: Activity, box: Boxes, layers: Layers3, sparkles: Sparkles, workflow: Cpu, calculator: Calculator };
-
 export default function App() {
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
