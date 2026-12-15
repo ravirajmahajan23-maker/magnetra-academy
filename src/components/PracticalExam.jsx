@@ -1,6 +1,13 @@
 
 import { useCallback, useEffect, useState } from 'react';
-import { Award, CalendarDays, CheckCircle2, Plus, Save } from 'lucide-react';
+import {
+  Award,
+  CalendarDays,
+  CheckCircle2,
+  Plus,
+  Save,
+  Trophy
+} from 'lucide-react';
 
 const emptyQuestion = () => ({
   question_text: '',
@@ -49,6 +56,11 @@ export default function PracticalExam({ profile, supabase }) {
   const [attempts, setAttempts] = useState([]);
   const [myAttempt, setMyAttempt] = useState(null);
 
+  // Student leaderboard
+  const [leaderboard, setLeaderboard] = useState([]);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+
+  // Owner exam creation
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [examDate, setExamDate] = useState('');
@@ -61,6 +73,7 @@ export default function PracticalExam({ profile, supabase }) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
+  // Load exams
   const loadExams = useCallback(async () => {
     if (!supabase) return;
 
@@ -88,6 +101,7 @@ export default function PracticalExam({ profile, supabase }) {
     setLoading(false);
   }, [supabase, isOwner]);
 
+  // Load owner results
   const loadOwnerResults = useCallback(async () => {
     if (!isOwner || !exams.length) {
       setAttempts([]);
@@ -105,7 +119,9 @@ export default function PracticalExam({ profile, supabase }) {
       return;
     }
 
-    const studentIds = [...new Set((data || []).map((item) => item.student_id))];
+    const studentIds = [
+      ...new Set((data || []).map((item) => item.student_id))
+    ];
 
     let students = [];
 
@@ -127,11 +143,35 @@ export default function PracticalExam({ profile, supabase }) {
       (data || []).map((attempt) => ({
         ...attempt,
         username:
-          students.find((student) => student.id === attempt.student_id)
-            ?.username || 'Student'
+          students.find(
+            (student) => student.id === attempt.student_id
+          )?.username || 'Student'
       }))
     );
   }, [supabase, isOwner, exams]);
+
+  // Load student leaderboard through secure Supabase function
+  const loadStudentLeaderboard = async (examId) => {
+    if (isOwner || !examId) return;
+
+    setLeaderboardLoading(true);
+
+    const { data, error: boardError } = await supabase.rpc(
+      'get_practical_leaderboard',
+      {
+        p_exam_id: examId
+      }
+    );
+
+    if (boardError) {
+      setLeaderboard([]);
+      setError(boardError.message);
+    } else {
+      setLeaderboard(data || []);
+    }
+
+    setLeaderboardLoading(false);
+  };
 
   useEffect(() => {
     loadExams();
@@ -141,6 +181,7 @@ export default function PracticalExam({ profile, supabase }) {
     loadOwnerResults();
   }, [loadOwnerResults]);
 
+  // Update question
   const updateQuestion = (index, field, value) => {
     setDraftQuestions((current) =>
       current.map((question, questionIndex) =>
@@ -151,6 +192,7 @@ export default function PracticalExam({ profile, supabase }) {
     );
   };
 
+  // Update option
   const updateOption = (questionIndex, optionIndex, value) => {
     setDraftQuestions((current) =>
       current.map((question, index) =>
@@ -166,6 +208,7 @@ export default function PracticalExam({ profile, supabase }) {
     );
   };
 
+  // Create and publish exam
   const createExam = async (event) => {
     event.preventDefault();
     setMessage('');
@@ -190,7 +233,9 @@ export default function PracticalExam({ profile, supabase }) {
     );
 
     if (incomplete !== -1) {
-      setError(`Please complete Question ${incomplete + 1} and all four options.`);
+      setError(
+        `Please complete Question ${incomplete + 1} and all four options.`
+      );
       return;
     }
 
@@ -218,10 +263,11 @@ export default function PracticalExam({ profile, supabase }) {
         question_order: index + 1
       }));
 
-      const { data: insertedQuestions, error: questionError } = await supabase
-        .from('practical_questions')
-        .insert(questionRows)
-        .select('id');
+      const { data: insertedQuestions, error: questionError } =
+        await supabase
+          .from('practical_questions')
+          .insert(questionRows)
+          .select('id');
 
       if (questionError) throw questionError;
 
@@ -240,7 +286,9 @@ export default function PracticalExam({ profile, supabase }) {
       setDescription('');
       setExamDate('');
       setDraftQuestions(Array.from({ length: 10 }, emptyQuestion));
+
       setMessage('Practical exam published successfully.');
+
       await loadExams();
     } catch (err) {
       setError(
@@ -251,11 +299,13 @@ export default function PracticalExam({ profile, supabase }) {
     }
   };
 
+  // Open exam
   const openExam = async (exam) => {
     setSelectedExam(exam);
     setQuestions([]);
     setAnswers({});
     setMyAttempt(null);
+    setLeaderboard([]);
     setMessage('');
     setError('');
 
@@ -285,9 +335,12 @@ export default function PracticalExam({ profile, supabase }) {
       } else {
         setMyAttempt(attempt);
       }
+
+      await loadStudentLeaderboard(exam.id);
     }
   };
 
+  // Submit exam
   const submitExam = async () => {
     setError('');
     setMessage('');
@@ -314,15 +367,25 @@ export default function PracticalExam({ profile, supabase }) {
       );
 
       if (submitError) throw submitError;
-      if (!data?.success) throw new Error('The exam could not be submitted.');
+
+      if (!data?.success) {
+        throw new Error('The exam could not be submitted.');
+      }
 
       setMyAttempt({
+        id: data.attempt_id,
         score: data.score,
         total: data.total,
         submitted_at: new Date().toISOString()
       });
 
-      setMessage('Your practical exam has been submitted and your result saved.');
+      setMessage(
+        'Your practical exam has been submitted and your result saved.'
+      );
+
+      // Refresh leaderboard after submission
+      await loadStudentLeaderboard(selectedExam.id);
+
     } catch (err) {
       setError(err.message || 'Could not submit the exam.');
     } finally {
@@ -330,11 +393,14 @@ export default function PracticalExam({ profile, supabase }) {
     }
   };
 
+  // Close exam
   const closeExam = () => {
     setSelectedExam(null);
     setQuestions([]);
     setAnswers({});
     setMyAttempt(null);
+    setLeaderboard([]);
+    setLeaderboardLoading(false);
     setMessage('');
     setError('');
   };
@@ -373,19 +439,31 @@ export default function PracticalExam({ profile, supabase }) {
 
           <h2>{selectedExam.title}</h2>
           <p>{selectedExam.description}</p>
+
           <p>
             <CalendarDays size={15} />{' '}
-            {new Date(`${selectedExam.exam_date}T12:00:00`).toLocaleDateString('en-IN')}
+            {new Date(
+              `${selectedExam.exam_date}T12:00:00`
+            ).toLocaleDateString('en-IN')}
           </p>
 
           {myAttempt && !isOwner ? (
             <div style={{ ...panelStyle, textAlign: 'center' }}>
               <Award size={34} color="#42d5ed" />
               <h2>Your result</h2>
+
               <div style={{ fontSize: '34px', fontWeight: 800 }}>
                 {myAttempt.score} / {myAttempt.total}
               </div>
+
               <p>You have already submitted this practical exam.</p>
+
+              {myAttempt.submitted_at && (
+                <small style={{ color: '#9fb0c5' }}>
+                  Submitted:{' '}
+                  {new Date(myAttempt.submitted_at).toLocaleString('en-IN')}
+                </small>
+              )}
             </div>
           ) : (
             <>
@@ -439,13 +517,110 @@ export default function PracticalExam({ profile, supabase }) {
               )}
             </>
           )}
+
+          {/* STUDENT LEADERBOARD */}
+          {!isOwner && (
+            <div style={panelStyle}>
+              <h2
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px'
+                }}
+              >
+                <Trophy size={23} color="#42d5ed" />
+                Student Leaderboard
+              </h2>
+
+              <p style={{ color: '#9fb0c5' }}>
+                Rankings are based on marks. Other students' identities
+                remain private.
+              </p>
+
+              {leaderboardLoading ? (
+                <p>Loading leaderboard...</p>
+              ) : leaderboard.length === 0 ? (
+                <p>
+                  No submissions yet. Be the first to complete the exam!
+                </p>
+              ) : (
+                <>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '55px 1fr auto',
+                      gap: '10px',
+                      padding: '12px 0',
+                      borderBottom: '1px solid #30445d',
+                      color: '#9fb0c5',
+                      fontSize: '12px',
+                      fontWeight: 700
+                    }}
+                  >
+                    <span>RANK</span>
+                    <span>STUDENT</span>
+                    <span>MARKS</span>
+                  </div>
+
+                  {leaderboard.map((entry, index) => (
+                    <div
+                      key={`${entry.rank}-${entry.submitted_at}-${index}`}
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: '55px 1fr auto',
+                        gap: '10px',
+                        alignItems: 'center',
+                        padding: '14px 8px',
+                        borderBottom: '1px solid #30445d',
+                        borderRadius: '6px',
+                        background: entry.is_you
+                          ? 'rgba(34,184,210,0.10)'
+                          : 'transparent'
+                      }}
+                    >
+                      <strong style={{ color: '#42d5ed' }}>
+                        #{entry.rank}
+                      </strong>
+
+                      <div>
+                        <strong>
+                          {entry.is_you ? 'You' : `Student ${index + 1}`}
+                        </strong>
+
+                        <small
+                          style={{
+                            display: 'block',
+                            color: '#9fb0c5',
+                            marginTop: '5px',
+                            fontSize: '11px'
+                          }}
+                        >
+                          {new Date(
+                            entry.submitted_at
+                          ).toLocaleString('en-IN')}
+                        </small>
+                      </div>
+
+                      <strong style={{ color: '#eaf2ff' }}>
+                        {entry.score} / {entry.total}
+                      </strong>
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
+          )}
         </div>
       ) : (
         <>
+          {/* OWNER EXAM CREATION */}
           {isOwner && (
             <form onSubmit={createExam} style={panelStyle}>
               <div className="eyebrow">OWNER CONTROL</div>
-              <h2><Plus size={20} /> Create Saturday Exam</h2>
+
+              <h2>
+                <Plus size={20} /> Create Saturday Exam
+              </h2>
 
               <label>
                 Exam title
@@ -483,11 +658,14 @@ export default function PracticalExam({ profile, supabase }) {
               <h3>Enter 10 questions</h3>
 
               {draftQuestions.map((question, index) => (
-                <div key={index} style={{
-                  borderTop: '1px solid #30445d',
-                  paddingTop: '18px',
-                  marginTop: '18px'
-                }}>
+                <div
+                  key={index}
+                  style={{
+                    borderTop: '1px solid #30445d',
+                    paddingTop: '18px',
+                    marginTop: '18px'
+                  }}
+                >
                   <h3>Question {index + 1}</h3>
 
                   <textarea
@@ -495,7 +673,11 @@ export default function PracticalExam({ profile, supabase }) {
                     rows={2}
                     value={question.question_text}
                     onChange={(event) =>
-                      updateQuestion(index, 'question_text', event.target.value)
+                      updateQuestion(
+                        index,
+                        'question_text',
+                        event.target.value
+                      )
                     }
                     placeholder={`Enter question ${index + 1}`}
                     required
@@ -505,13 +687,20 @@ export default function PracticalExam({ profile, supabase }) {
                     <div key={optionIndex}>
                       <label>
                         Option {String.fromCharCode(65 + optionIndex)}
+
                         <input
                           style={fieldStyle}
                           value={option}
                           onChange={(event) =>
-                            updateOption(index, optionIndex, event.target.value)
+                            updateOption(
+                              index,
+                              optionIndex,
+                              event.target.value
+                            )
                           }
-                          placeholder={`Enter option ${String.fromCharCode(65 + optionIndex)}`}
+                          placeholder={`Enter option ${String.fromCharCode(
+                            65 + optionIndex
+                          )}`}
                           required
                         />
                       </label>
@@ -520,6 +709,7 @@ export default function PracticalExam({ profile, supabase }) {
 
                   <label>
                     Correct answer
+
                     <select
                       style={fieldStyle}
                       value={question.correct_option}
@@ -541,15 +731,22 @@ export default function PracticalExam({ profile, supabase }) {
                 </div>
               ))}
 
-              <button type="submit" style={buttonStyle} disabled={saving}>
+              <button
+                type="submit"
+                style={buttonStyle}
+                disabled={saving}
+              >
                 <Save size={16} />
                 {saving ? 'Publishing...' : 'Publish Saturday Exam'}
               </button>
             </form>
           )}
 
+          {/* EXAM LIST */}
           <div style={panelStyle}>
-            <h2>{isOwner ? 'Published exams' : 'Available practical exams'}</h2>
+            <h2>
+              {isOwner ? 'Published exams' : 'Available practical exams'}
+            </h2>
 
             {loading ? (
               <p>Loading exams...</p>
@@ -570,10 +767,14 @@ export default function PracticalExam({ profile, supabase }) {
                 >
                   <h3>{exam.title}</h3>
                   <p>{exam.description}</p>
+
                   <p>
                     <CalendarDays size={15} />{' '}
-                    {new Date(`${exam.exam_date}T12:00:00`).toLocaleDateString('en-IN')}
+                    {new Date(
+                      `${exam.exam_date}T12:00:00`
+                    ).toLocaleDateString('en-IN')}
                   </p>
+
                   <button
                     type="button"
                     style={buttonStyle}
@@ -586,9 +787,11 @@ export default function PracticalExam({ profile, supabase }) {
             )}
           </div>
 
+          {/* OWNER RESULTS */}
           {isOwner && attempts.length > 0 && (
             <div style={panelStyle}>
               <h2>Student practical results</h2>
+
               {attempts.map((attempt) => (
                 <div
                   key={attempt.id}
@@ -598,12 +801,26 @@ export default function PracticalExam({ profile, supabase }) {
                   }}
                 >
                   <b>{attempt.username}</b>
+
                   <p>
-                    {exams.find((exam) => exam.id === attempt.exam_id)?.title}
+                    {exams.find(
+                      (exam) => exam.id === attempt.exam_id
+                    )?.title}
                   </p>
-                  <strong>{attempt.score} / {attempt.total}</strong>
-                  <small style={{ display: 'block', color: '#9fb0c5' }}>
-                    {new Date(attempt.submitted_at).toLocaleString('en-IN')}
+
+                  <strong>
+                    {attempt.score} / {attempt.total}
+                  </strong>
+
+                  <small
+                    style={{
+                      display: 'block',
+                      color: '#9fb0c5'
+                    }}
+                  >
+                    {new Date(
+                      attempt.submitted_at
+                    ).toLocaleString('en-IN')}
                   </small>
                 </div>
               ))}
