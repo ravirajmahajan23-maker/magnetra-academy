@@ -1,3 +1,4 @@
+
 export const courseCategories = [
   {
     id: 'theory', number: '01', title: 'Transformer Theory', short: 'Understand the principles behind electrical energy transfer.', icon: 'activity', color: 'cyan',
@@ -14,7 +15,22 @@ export const courseCategories = [
     id: 'parts', number: '02', title: 'Parts & Construction', short: 'Explore the components inside and around a transformer.', icon: 'box', color: 'blue',
     description: 'Identify major transformer components and understand the function of each part.',
     topics: [
-      { title: 'Magnetic Core', definition: 'The magnetic core is a laminated ferromagnetic path that carries the alternating magnetic flux.', purpose: 'It provides a low-reluctance path for magnetic flux and links the primary and secondary windings.', construction: 'It is commonly built from thin insulated sheets of electrical steel to reduce eddy-current loss.', working: ['Primary current establishes alternating flux.', 'The core guides flux through both windings.', 'Laminations limit circulating eddy currents.'], formula: 'Φ = B × A', applications: ['Core-type transformers', 'Shell-type transformers'], advantages: ['Efficient magnetic coupling', 'Reduced eddy-current loss with laminations'], disadvantages: ['Core has hysteresis and eddy-current losses'] },
+      {
+        title: 'Magnetic Core',
+        figure: {
+          title: 'Figure 1: Transformer Construction',
+          caption: 'Main parts and construction of a transformer.',
+          src: '/images/transformer-construction.webp'
+        },
+        definition: 'The magnetic core is a laminated ferromagnetic path that carries the alternating magnetic flux.',
+        purpose: 'It provides a low-reluctance path for magnetic flux and links the primary and secondary windings.',
+        construction: 'It is commonly built from thin insulated sheets of electrical steel to reduce eddy-current loss.',
+        working: ['Primary current establishes alternating flux.', 'The core guides flux through both windings.', 'Laminations limit circulating eddy currents.'],
+        formula: 'Φ = B × A',
+        applications: ['Core-type transformers', 'Shell-type transformers'],
+        advantages: ['Efficient magnetic coupling', 'Reduced eddy-current loss with laminations'],
+        disadvantages: ['Core has hysteresis and eddy-current losses']
+      },
       { title: 'Primary & Secondary Windings', definition: 'Windings are insulated conductors wound around the transformer core.', purpose: 'The primary receives electrical energy and the secondary delivers induced electrical energy to the load.', construction: 'Windings use copper or aluminium conductors with insulation selected for the voltage and thermal duty.', working: ['Primary current creates changing flux.', 'The flux induces EMF in the secondary.', 'A connected load draws secondary current.'], formula: 'V₁ / V₂ ≈ N₁ / N₂', applications: ['All conventional transformers'], advantages: ['Reliable electromagnetic coupling'], disadvantages: ['Winding resistance causes copper loss'] },
       { title: 'Transformer Oil', definition: 'Transformer oil is an insulating and cooling liquid used in many oil-immersed transformers.', purpose: 'It provides dielectric insulation and carries heat from active parts to cooling surfaces.', construction: 'Specified insulating oil fills the tank and surrounds the core and windings.', working: ['Oil contacts heated active parts.', 'It absorbs heat.', 'Natural or forced circulation transfers heat toward radiators or coolers.'], formula: 'Heat transfer depends on oil flow and temperature difference.', applications: ['Oil-immersed distribution and power transformers'], advantages: ['Insulation and cooling in one medium'], disadvantages: ['Requires condition monitoring and safe handling'] },
       { title: 'Conservator & Breather', definition: 'The conservator accommodates oil-volume changes; the breather helps reduce moisture entering through the air path.', purpose: 'Together they support oil volume management and help maintain insulating oil quality.', construction: 'A conservator is mounted above the main tank and connected through a pipe; a breather is fitted to the air path.', working: ['Oil expands as temperature rises and moves toward the conservator.', 'Oil contracts as temperature falls.', 'Air moves through the breather as the oil volume changes.'], formula: 'Oil volume changes with temperature.', applications: ['Many oil-immersed transformers'], advantages: ['Accommodates oil expansion and contraction'], disadvantages: ['Requires inspection and maintenance'] },
@@ -37,9 +53,54 @@ export const courseCategories = [
     id: 'special', number: '04', title: 'Special Purpose Transformers', short: 'Study transformers designed for dedicated applications.', icon: 'sparkles', color: 'amber',
     description: 'Explore instrument transformers and specialist transformer designs.',
     topics: [
-      { title: 'Autotransformer', definition: 'An autotransformer uses a single continuous winding with a portion common to both primary and secondary circuits.', purpose: 'It provides voltage adjustment with less winding material for suitable ratios.', construction: 'A single tapped winding is placed on a magnetic core.', working: ['Supply is applied to the winding terminals.', 'The selected tap provides the required output voltage.', 'Part of the winding is common to both sides.'], formula: 'Voltage ratio follows the effective turns ratio.', applications: ['Voltage regulation', 'Motor starting', 'Variac-type supplies'], advantages: ['Smaller and often more efficient for suitable ratios'], disadvantages: ['No galvanic isolation between input and output'] },
-      { title: 'Current Transformer (CT)', definition: 'A current transformer reproduces a reduced current proportional to the primary current for measurement and protection.', purpose: 'It allows instruments and protection relays to work with standard secondary current values.', construction: 'A primary conductor and a secondary winding are magnetically coupled through a core.', working: ['Primary line current creates core flux.', 'A proportional current is induced in the secondary.', 'The secondary is connected to a suitable burden and instruments.'], formula: 'CT ratio = I₁ / I₂', applications: ['Metering', 'Protective relays'], advantages: ['Enables measurement of large currents'], disadvantages: ['A CT secondary must never be left open-circuited while primary current flows; follow approved safety procedures'] },
-      { title: 'Potential Transformer (PT)', definition: 'A potential transformer reduces a high system voltage to a standard lower voltage for measurement and protection.', purpose: 'It provides an insulated voltage signal for meters and relays.', construction: 'A primary and secondary winding are placed on an insulated magnetic core.', working: ['The high voltage is applied to the primary.', 'A proportional lower voltage is induced in the secondary.', 'The secondary supplies measuring instruments or relays.'], formula: 'PT ratio = V₁ / V₂', applications: ['Voltage measurement', 'Protection systems'], advantages: ['Allows standard-range voltage instruments to monitor power systems'], disadvantages: ['Accuracy and burden limits must be observed'] },
+      {
+        title: 'Autotransformer',
+        figure: {
+          title: 'Figure 1: Autotransformer',
+          caption: 'Construction and winding arrangement of an autotransformer.',
+          src: '/images/autotransformer.png'
+        },
+        definition: 'An autotransformer uses a single continuous winding with a portion common to both primary and secondary circuits.',
+        purpose: 'It provides voltage adjustment with less winding material for suitable ratios.',
+        construction: 'A single tapped winding is placed on a magnetic core.',
+        working: ['Supply is applied to the winding terminals.', 'The selected tap provides the required output voltage.', 'Part of the winding is common to both sides.'],
+        formula: 'Voltage ratio follows the effective turns ratio.',
+        applications: ['Voltage regulation', 'Motor starting', 'Variac-type supplies'],
+        advantages: ['Smaller and often more efficient for suitable ratios'],
+        disadvantages: ['No galvanic isolation between input and output']
+      },
+      {
+        title: 'Current Transformer (CT)',
+        figure: {
+          title: 'Figure 2: Current Transformer (CT)',
+          caption: 'Current transformer construction and arrangement.',
+          src: '/images/current-transformer.webp'
+        },
+        definition: 'A current transformer reproduces a reduced current proportional to the primary current for measurement and protection.',
+        purpose: 'It allows instruments and protection relays to work with standard secondary current values.',
+        construction: 'A primary conductor and a secondary winding are magnetically coupled through a core.',
+        working: ['Primary line current creates core flux.', 'A proportional current is induced in the secondary.', 'The secondary is connected to a suitable burden and instruments.'],
+        formula: 'CT ratio = I₁ / I₂',
+        applications: ['Metering', 'Protective relays'],
+        advantages: ['Enables measurement of large currents'],
+        disadvantages: ['A CT secondary must never be left open-circuited while primary current flows; follow approved safety procedures']
+      },
+      {
+        title: 'Potential Transformer (PT)',
+        figure: {
+          title: 'Figure 3: Potential Transformer (PT)',
+          caption: 'Potential transformer construction and arrangement.',
+          src: '/images/potential-transformer.webp'
+        },
+        definition: 'A potential transformer reduces a high system voltage to a standard lower voltage for measurement and protection.',
+        purpose: 'It provides an insulated voltage signal for meters and relays.',
+        construction: 'A primary and secondary winding are placed on an insulated magnetic core.',
+        working: ['The high voltage is applied to the primary.', 'A proportional lower voltage is induced in the secondary.', 'The secondary supplies measuring instruments or relays.'],
+        formula: 'PT ratio = V₁ / V₂',
+        applications: ['Voltage measurement', 'Protection systems'],
+        advantages: ['Allows standard-range voltage instruments to monitor power systems'],
+        disadvantages: ['Accuracy and burden limits must be observed']
+      },
       { title: 'Welding & Isolation Transformers', definition: 'A welding transformer supplies a suitable low-voltage, high-current output; an isolation transformer provides electrical separation between circuits.', purpose: 'Each is designed for a particular electrical task.', construction: 'The design uses winding ratios, insulation and magnetic characteristics suited to the application.', working: ['The primary receives AC input.', 'The magnetic circuit transfers energy.', 'The secondary produces the required output characteristics.'], formula: 'Transformer ratio: V₁ / V₂ ≈ N₁ / N₂', applications: ['Welding equipment', 'Electrical test benches and isolated supplies'], advantages: ['Application-specific voltage and current characteristics'], disadvantages: ['Ratings and duty cycles must be respected'] },
       { title: 'Pulse & Furnace Transformers', definition: 'Pulse and furnace transformers are specialist designs for pulse-power and industrial heating processes.', purpose: 'They handle waveform, current, voltage and duty requirements that differ from general-purpose transformers.', construction: 'Core, winding, insulation and cooling arrangements are selected for the application.', working: ['The supply waveform energises the primary.', 'Magnetic coupling transfers energy.', 'The secondary provides the required load supply.'], formula: 'Use the design-specific rating and waveform equations.', applications: ['Electronics', 'Industrial furnaces'], advantages: ['Designed for specialised operating conditions'], disadvantages: ['Application-specific design and maintenance requirements'] },
     ],
@@ -48,13 +109,118 @@ export const courseCategories = [
     id: 'connections', number: '05', title: 'Transformer Connections', short: 'Understand three-phase groups and special connections.', icon: 'workflow', color: 'cyan',
     description: 'Study winding connections, phase displacement and practical use cases.',
     topics: [
-      { title: 'Star-Star (Y-Y)', definition: 'A three-phase transformer connection in which both primary and secondary windings are connected in star.', purpose: 'It is used where star-connected voltage levels and neutral availability are required, subject to design considerations.', construction: 'One end of each phase winding is joined to form the star point on each side.', working: ['Each phase winding is energised from its phase voltage.', 'The core flux induces secondary phase EMFs.', 'The star connection provides line voltages and, when brought out, a neutral.'], formula: 'V_L = √3 V_Ph  (balanced star)', applications: ['Suitable high-voltage systems with appropriate design'], advantages: ['Neutral point can be available'], disadvantages: ['Unbalanced loads and third-harmonic behaviour need consideration'] },
-      { title: 'Delta-Delta (Δ-Δ)', definition: 'A three-phase transformer connection in which both primary and secondary windings form closed delta circuits.', purpose: 'It can supply three-phase loads without a neutral conductor.', construction: 'The three phase windings are connected end-to-start to form closed loops on both sides.', working: ['Each winding is connected across a line-to-line voltage.', 'Magnetic induction produces corresponding secondary EMFs.', 'The secondary delta supplies the three-phase load.'], formula: 'V_L = V_Ph  (delta)', applications: ['Industrial three-phase loads'], advantages: ['Can continue in open-delta at reduced capacity in certain arrangements'], disadvantages: ['No neutral point is available from the delta alone'] },
-      { title: 'Star-Delta (Y-Δ)', definition: 'A three-phase connection with primary windings in star and secondary windings in delta.', purpose: 'It is selected where the voltage ratio and phase displacement suit the system.', construction: 'Primary winding ends form a star point; secondary windings form a closed delta.', working: ['Primary phase voltages energise the windings.', 'Flux induces secondary EMFs.', 'The delta connection determines secondary line voltage and phase relation.'], formula: 'Star: V_L = √3 V_Ph; Delta: V_L = V_Ph', applications: ['Selected industrial and network applications'], advantages: ['Can be suitable for systems where a delta secondary is desired'], disadvantages: ['Introduces a phase displacement that must be matched'] },
-      { title: 'Delta-Star (Δ-Y)', definition: 'A three-phase connection with primary windings in delta and secondary windings in star.', purpose: 'It is commonly used where a secondary neutral is required.', construction: 'Primary windings form a delta; one end of each secondary phase winding is joined to form a star point.', working: ['Primary delta windings receive line voltage.', 'Flux induces secondary phase EMFs.', 'The star secondary provides line voltage and a possible neutral.'], formula: 'Star secondary: V_L = √3 V_Ph', applications: ['Distribution systems'], advantages: ['Neutral can be made available on the secondary'], disadvantages: ['The phase displacement must be considered'] },
-      { title: 'Scott Connection', definition: 'Scott connection uses two single-phase transformers, called the main and teaser transformers, to convert between three-phase and two-phase systems.', purpose: 'It provides a balanced phase conversion between three-phase and two-phase circuits under suitable loading.', construction: 'The main transformer primary is connected across two phases; the teaser primary is connected to the third phase and a centre tap, with a turns relationship of √3/2 for the teaser primary relative to the main primary.', working: ['The main primary is connected across two supply lines.', 'Its midpoint provides the reference for the teaser connection.', 'The teaser primary is connected from the third line to the midpoint.', 'The secondary windings provide two output voltages displaced by 90 electrical degrees.'], formula: 'N_teaser = (√3 / 2) N_main (for the standard Scott arrangement)', applications: ['Three-phase to two-phase conversion', 'Special industrial loads'], advantages: ['Can provide balanced conversion with correctly designed loads'], disadvantages: ['Requires correct transformer ratio and connections'] },
-      { title: 'Teaser Connection', definition: 'The teaser transformer is the second transformer in the Scott connection.', purpose: 'It provides the second phase output required for two-phase conversion.', construction: 'Its primary is connected between the third phase and the midpoint of the main transformer primary.', working: ['The main transformer establishes the midpoint reference.', 'The teaser primary receives the appropriate phase voltage.', 'The teaser secondary provides the second two-phase output.'], formula: 'Standard teaser primary turns = (√3 / 2) × main primary turns', applications: ['Scott-connected phase conversion'], advantages: ['Completes the two-phase output pair'], disadvantages: ['Depends on correct connection and turns ratio'] },
-      { title: 'Open-Delta (V-V)', definition: 'Open-delta uses two transformers to provide three-phase transformation instead of three units in a closed delta bank.', purpose: 'It can maintain limited three-phase service when one transformer in a delta bank is unavailable or for smaller loads.', construction: 'Two transformers are connected in a V arrangement, leaving one side of the delta open.', working: ['Two transformer units provide the required line voltages.', 'The open side completes the three-phase line arrangement through the system.', 'The available capacity is lower than a closed-delta bank of three equal units.'], formula: 'Capacity is approximately 57.7% of a comparable closed-delta bank using three equal units.', applications: ['Temporary or smaller three-phase loads'], advantages: ['Can provide limited service with two units'], disadvantages: ['Reduced capacity and less favourable regulation'] },
+      {
+        title: 'Star-Star (Y-Y)',
+        figure: {
+          title: 'Figure 1: Star–Star Connection',
+          caption: 'Three-phase Star–Star transformer connection diagram.',
+          src: '/images/star-star.png'
+        },
+        definition: 'A three-phase transformer connection in which both primary and secondary windings are connected in star.',
+        purpose: 'It is used where star-connected voltage levels and neutral availability are required, subject to design considerations.',
+        construction: 'One end of each phase winding is joined to form the star point on each side.',
+        working: ['Each phase winding is energised from its phase voltage.', 'The core flux induces secondary phase EMFs.', 'The star connection provides line voltages and, when brought out, a neutral.'],
+        formula: 'V_L = √3 V_Ph  (balanced star)',
+        applications: ['Suitable high-voltage systems with appropriate design'],
+        advantages: ['Neutral point can be available'],
+        disadvantages: ['Unbalanced loads and third-harmonic behaviour need consideration']
+      },
+      {
+        title: 'Delta-Delta (Δ-Δ)',
+        figure: {
+          title: 'Figure 2: Delta–Delta Connection',
+          caption: 'Three-phase Delta–Delta transformer connection diagram.',
+          src: '/images/delta-delta.webp'
+        },
+        definition: 'A three-phase transformer connection in which both primary and secondary windings form closed delta circuits.',
+        purpose: 'It can supply three-phase loads without a neutral conductor.',
+        construction: 'The three phase windings are connected end-to-start to form closed loops on both sides.',
+        working: ['Each winding is connected across a line-to-line voltage.', 'Magnetic induction produces corresponding secondary EMFs.', 'The secondary delta supplies the three-phase load.'],
+        formula: 'V_L = V_Ph  (delta)',
+        applications: ['Industrial three-phase loads'],
+        advantages: ['Can continue in open-delta at reduced capacity in certain arrangements'],
+        disadvantages: ['No neutral point is available from the delta alone']
+      },
+      {
+        title: 'Star-Delta (Y-Δ)',
+        figure: {
+          title: 'Figure 3: Star–Delta Connection',
+          caption: 'Three-phase Star–Delta transformer connection diagram.',
+          src: '/images/star-delta.png'
+        },
+        definition: 'A three-phase connection with primary windings in star and secondary windings in delta.',
+        purpose: 'It is selected where the voltage ratio and phase displacement suit the system.',
+        construction: 'Primary winding ends form a star point; secondary windings form a closed delta.',
+        working: ['Primary phase voltages energise the windings.', 'Flux induces secondary EMFs.', 'The delta connection determines secondary line voltage and phase relation.'],
+        formula: 'Star: V_L = √3 V_Ph; Delta: V_L = V_Ph',
+        applications: ['Selected industrial and network applications'],
+        advantages: ['Can be suitable for systems where a delta secondary is desired'],
+        disadvantages: ['Introduces a phase displacement that must be matched']
+      },
+      {
+        title: 'Delta-Star (Δ-Y)',
+        figure: {
+          title: 'Figure 4: Delta–Star Connection',
+          caption: 'Three-phase Delta–Star transformer connection diagram.',
+          src: '/images/delta-star.png'
+        },
+        definition: 'A three-phase connection with primary windings in delta and secondary windings in star.',
+        purpose: 'It is commonly used where a secondary neutral is required.',
+        construction: 'Primary windings form a delta; one end of each secondary phase winding is joined to form a star point.',
+        working: ['Primary delta windings receive line voltage.', 'Flux induces secondary phase EMFs.', 'The star secondary provides line voltage and a possible neutral.'],
+        formula: 'Star secondary: V_L = √3 V_Ph',
+        applications: ['Distribution systems'],
+        advantages: ['Neutral can be made available on the secondary'],
+        disadvantages: ['The phase displacement must be considered']
+      },
+      {
+        title: 'Scott Connection',
+        figure: {
+          title: 'Figure 5: Scott Connection',
+          caption: 'Main and teaser transformer arrangement in a Scott connection.',
+          src: '/images/scott-connection.webp'
+        },
+        definition: 'Scott connection uses two single-phase transformers, called the main and teaser transformers, to convert between three-phase and two-phase systems.',
+        purpose: 'It provides a balanced phase conversion between three-phase and two-phase circuits under suitable loading.',
+        construction: 'The main transformer primary is connected across two phases; the teaser primary is connected to the third phase and a centre tap, with a turns relationship of √3/2 for the teaser primary relative to the main primary.',
+        working: ['The main primary is connected across two supply lines.', 'Its midpoint provides the reference for the teaser connection.', 'The teaser primary is connected from the third line to the midpoint.', 'The secondary windings provide two output voltages displaced by 90 electrical degrees.'],
+        formula: 'N_teaser = (√3 / 2) N_main (for the standard Scott arrangement)',
+        applications: ['Three-phase to two-phase conversion', 'Special industrial loads'],
+        advantages: ['Can provide balanced conversion with correctly designed loads'],
+        disadvantages: ['Requires correct transformer ratio and connections']
+      },
+      {
+        title: 'Teaser Connection',
+        figure: {
+          title: 'Figure 6: Teaser Connection',
+          caption: 'Teaser transformer arrangement used in Scott-connected phase conversion.',
+          src: '/images/teaser-connection.png'
+        },
+        definition: 'The teaser transformer is the second transformer in the Scott connection.',
+        purpose: 'It provides the second phase output required for two-phase conversion.',
+        construction: 'Its primary is connected between the third phase and the midpoint of the main transformer primary.',
+        working: ['The main transformer establishes the midpoint reference.', 'The teaser primary receives the appropriate phase voltage.', 'The teaser secondary provides the second two-phase output.'],
+        formula: 'Standard teaser primary turns = (√3 / 2) × main primary turns',
+        applications: ['Scott-connected phase conversion'],
+        advantages: ['Completes the two-phase output pair'],
+        disadvantages: ['Depends on correct connection and turns ratio']
+      },
+      {
+        title: 'Open-Delta (V-V)',
+        figure: {
+          title: 'Figure 7: Open Delta Connection',
+          caption: 'Two-transformer open-delta three-phase arrangement.',
+          src: '/images/open-delta.webp'
+        },
+        definition: 'Open-delta uses two transformers to provide three-phase transformation instead of three units in a closed delta bank.',
+        purpose: 'It can maintain limited three-phase service when one transformer in a delta bank is unavailable or for smaller loads.',
+        construction: 'Two transformers are connected in a V arrangement, leaving one side of the delta open.',
+        working: ['Two transformer units provide the required line voltages.', 'The open side completes the three-phase line arrangement through the system.', 'The available capacity is lower than a closed-delta bank of three equal units.'],
+        formula: 'Capacity is approximately 57.7% of a comparable closed-delta bank using three equal units.',
+        applications: ['Temporary or smaller three-phase loads'],
+        advantages: ['Can provide limited service with two units'],
+        disadvantages: ['Reduced capacity and less favourable regulation']
+      },
     ],
   },
   {
