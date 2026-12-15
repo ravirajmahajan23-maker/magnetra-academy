@@ -1192,7 +1192,23 @@ export default function App() {
                 <ThreeHero compact variant={topicModelVariant} />
               </div>
             </div>
+{selectedTopic.figure && (
+  <section className="topic-figure-panel animate-in">
+    <div className="topic-figure-heading">
+      <span className="module-tag">TECHNICAL DIAGRAM</span>
+      <h3>{selectedTopic.figure.title}</h3>
+      <p>{selectedTopic.figure.caption}</p>
+    </div>
 
+    <div className="topic-figure-image">
+      <img
+        src={selectedTopic.figure.src}
+        alt={selectedTopic.figure.title}
+        loading="lazy"
+      />
+    </div>
+  </section>
+)}
             <div className="topic-content-grid">
               <InfoCard number="01" title="Definition" text={selectedTopic.definition} />
               <InfoCard number="02" title="Necessity / purpose" text={selectedTopic.purpose} />
