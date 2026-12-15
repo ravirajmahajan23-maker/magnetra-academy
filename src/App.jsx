@@ -747,7 +747,18 @@ export default function App() {
           >
             <Activity size={17} /> Overview
           </button>
-
+<button
+  onClick={() => {
+    window.open(
+      'https://ravirajmahajan23-maker.github.io/transformerx/',
+      '_blank',
+      'noopener,noreferrer'
+    );
+    setMobileNav(false);
+  }}
+>
+  <Calculator size={17} /> TransformerX
+</button>
           <button
             className={page === 'learn' || page === 'topic' ? 'active' : ''}
             onClick={() => {
