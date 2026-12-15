@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { gsap } from 'gsap';
 import AuthScreen from './components/AuthScreen.jsx';
+import PracticalExam from './components/PracticalExam.jsx';
 import ThreeHero from './components/ThreeHero.jsx';
 import { courseCategories, starterExam } from './data/course.js';
 import { isSupabaseConfigured, supabase } from './lib/supabase.js';
@@ -44,7 +45,6 @@ export default function App() {
   const [savedScores, setSavedScores] = useState([]);
   const [globalNotice, setGlobalNotice] = useState('');
 
-  // Password recovery state
   const [passwordRecovery, setPasswordRecovery] = useState(false);
   const [recoveryComplete, setRecoveryComplete] = useState(false);
   const [newPassword, setNewPassword] = useState('');
@@ -149,7 +149,6 @@ export default function App() {
     };
   }, [fetchProfile, refreshOwnerStatus]);
 
-  // Request a password recovery email
   const handlePasswordResetRequest = async ({ email }) => {
     if (!supabase) {
       throw new Error('Authentication service is not configured.');
@@ -166,9 +165,7 @@ export default function App() {
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(
         cleanEmail,
-        {
-          redirectTo: PASSWORD_RESET_REDIRECT
-        }
+        { redirectTo: PASSWORD_RESET_REDIRECT }
       );
 
       if (error) throw error;
@@ -181,7 +178,6 @@ export default function App() {
     }
   };
 
-  // Save the new password after the recovery link is opened
   const handleNewPasswordSubmit = async (event) => {
     event.preventDefault();
 
@@ -228,9 +224,7 @@ export default function App() {
   };
 
   const returnToStudentLogin = async () => {
-    if (supabase) {
-      await supabase.auth.signOut();
-    }
+    if (supabase) await supabase.auth.signOut();
 
     setPasswordRecovery(false);
     setRecoveryComplete(false);
@@ -408,7 +402,7 @@ export default function App() {
       setStudents((list) =>
         list.map((item) =>
           item.id === student.id
-            ? { ...item, is_active: !item.is_active }
+            ? { ...item, is_active: !student.is_active }
             : item
         )
       );
@@ -490,7 +484,6 @@ export default function App() {
     );
   }, [search]);
 
-  // Select the correct 3D model for the selected learning module.
   const topicModelVariant =
     selectedCategory?.id === 'theory'
       ? 'theory'
@@ -507,7 +500,6 @@ export default function App() {
     );
   }
 
-  // Password recovery screen
   if (passwordRecovery) {
     return (
       <div
@@ -574,13 +566,7 @@ export default function App() {
 
           {!recoveryComplete && (
             <form onSubmit={handleNewPasswordSubmit}>
-              <label
-                style={{
-                  display: 'block',
-                  fontSize: '13px',
-                  marginBottom: '8px'
-                }}
-              >
+              <label style={{ display: 'block', fontSize: '13px', marginBottom: '8px' }}>
                 New password
               </label>
 
@@ -606,22 +592,14 @@ export default function App() {
                 }}
               />
 
-              <label
-                style={{
-                  display: 'block',
-                  fontSize: '13px',
-                  marginBottom: '8px'
-                }}
-              >
+              <label style={{ display: 'block', fontSize: '13px', marginBottom: '8px' }}>
                 Confirm new password
               </label>
 
               <input
                 type="password"
                 value={confirmNewPassword}
-                onChange={(event) =>
-                  setConfirmNewPassword(event.target.value)
-                }
+                onChange={(event) => setConfirmNewPassword(event.target.value)}
                 placeholder="Confirm new password"
                 autoComplete="new-password"
                 required
@@ -641,14 +619,7 @@ export default function App() {
               />
 
               {recoveryError && (
-                <p
-                  role="alert"
-                  style={{
-                    color: '#ff8585',
-                    fontSize: '13px',
-                    lineHeight: 1.5
-                  }}
-                >
+                <p role="alert" style={{ color: '#ff8585', fontSize: '13px', lineHeight: 1.5 }}>
                   {recoveryError}
                 </p>
               )}
@@ -675,14 +646,7 @@ export default function App() {
           )}
 
           {recoveryComplete && (
-            <p
-              role="status"
-              style={{
-                color: '#69dfad',
-                fontSize: '14px',
-                lineHeight: 1.6
-              }}
-            >
+            <p role="status" style={{ color: '#69dfad', fontSize: '14px', lineHeight: 1.6 }}>
               {recoverySuccess}
             </p>
           )}
@@ -735,10 +699,7 @@ export default function App() {
             <strong>MAGNETRA</strong>
             <small>ENGINEERING ACADEMY</small>
           </span>
-          <button
-            className="mobile-close"
-            onClick={() => setMobileNav(false)}
-          >
+          <button className="mobile-close" onClick={() => setMobileNav(false)}>
             <X size={18} />
           </button>
         </div>
@@ -789,6 +750,16 @@ export default function App() {
             }}
           >
             <Award size={17} /> Practice exam
+          </button>
+
+          <button
+            className={page === 'practical' ? 'active' : ''}
+            onClick={() => {
+              setPage('practical');
+              setMobileNav(false);
+            }}
+          >
+            <GraduationCap size={17} /> Practical exam
           </button>
 
           {profile.role === 'owner' && (
@@ -858,10 +829,7 @@ export default function App() {
 
       <main className="main-area">
         <header className="main-topbar">
-          <button
-            className="mobile-menu"
-            onClick={() => setMobileNav(true)}
-          >
+          <button className="mobile-menu" onClick={() => setMobileNav(true)}>
             <Menu size={20} />
           </button>
 
@@ -875,11 +843,13 @@ export default function App() {
                   ? 'Learning modules'
                   : page === 'exams'
                     ? 'Practice exam'
-                    : page === 'students'
-                      ? 'Student accounts'
-                      : page === 'owner-info'
-                        ? 'Owner security'
-                        : 'Overview'}
+                    : page === 'practical'
+                      ? 'Practical exam'
+                      : page === 'students'
+                        ? 'Student accounts'
+                        : page === 'owner-info'
+                          ? 'Owner security'
+                          : 'Overview'}
             </b>
           </div>
 
@@ -1192,23 +1162,25 @@ export default function App() {
                 <ThreeHero compact variant={topicModelVariant} />
               </div>
             </div>
-{selectedTopic.figure && (
-  <section className="topic-figure-panel animate-in">
-    <div className="topic-figure-heading">
-      <span className="module-tag">TECHNICAL DIAGRAM</span>
-      <h3>{selectedTopic.figure.title}</h3>
-      <p>{selectedTopic.figure.caption}</p>
-    </div>
 
-    <div className="topic-figure-image">
-      <img
-        src={selectedTopic.figure.src}
-        alt={selectedTopic.figure.title}
-        loading="lazy"
-      />
-    </div>
-  </section>
-)}
+            {selectedTopic.figure && (
+              <section className="topic-figure-panel animate-in">
+                <div className="topic-figure-heading">
+                  <span className="module-tag">TECHNICAL DIAGRAM</span>
+                  <h3>{selectedTopic.figure.title}</h3>
+                  <p>{selectedTopic.figure.caption}</p>
+                </div>
+
+                <div className="topic-figure-image">
+                  <img
+                    src={selectedTopic.figure.src}
+                    alt={selectedTopic.figure.title}
+                    loading="lazy"
+                  />
+                </div>
+              </section>
+            )}
+
             <div className="topic-content-grid">
               <InfoCard number="01" title="Definition" text={selectedTopic.definition} />
               <InfoCard number="02" title="Necessity / purpose" text={selectedTopic.purpose} />
@@ -1317,6 +1289,13 @@ export default function App() {
               setQuizSubmitted(false);
               setQuizResult(null);
             }}
+          />
+        )}
+
+        {page === 'practical' && (
+          <PracticalExam
+            profile={profile}
+            supabase={supabase}
           />
         )}
 
