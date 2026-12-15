@@ -490,6 +490,14 @@ export default function App() {
     );
   }, [search]);
 
+  // Select the correct 3D model for the selected learning module.
+  const topicModelVariant =
+    selectedCategory?.id === 'theory'
+      ? 'theory'
+      : selectedCategory?.id === 'parts'
+        ? 'construction'
+        : 'overview';
+
   if (loading) {
     return (
       <div className="loading-screen">
@@ -747,18 +755,20 @@ export default function App() {
           >
             <Activity size={17} /> Overview
           </button>
-<button
-  onClick={() => {
-    window.open(
-      'https://ravirajmahajan23-maker.github.io/transformerx/',
-      '_blank',
-      'noopener,noreferrer'
-    );
-    setMobileNav(false);
-  }}
->
-  <Calculator size={17} /> TransformerX
-</button>
+
+          <button
+            onClick={() => {
+              window.open(
+                'https://ravirajmahajan23-maker.github.io/transformerx/',
+                '_blank',
+                'noopener,noreferrer'
+              );
+              setMobileNav(false);
+            }}
+          >
+            <Calculator size={17} /> TransformerX
+          </button>
+
           <button
             className={page === 'learn' || page === 'topic' ? 'active' : ''}
             onClick={() => {
@@ -933,9 +943,9 @@ export default function App() {
                   <span>Understand the system.</span>
                 </h2>
                 <p>
-                  Explore transformer construction in a live 3D scene. Rotate
-                  the model with your pointer and discover how the core and
-                  windings work together.
+                  Explore the complete oil-filled power transformer in a live
+                  3D scene. Rotate the model and examine its major external
+                  components.
                 </p>
                 <button
                   className="primary-button"
@@ -950,10 +960,10 @@ export default function App() {
               </div>
 
               <div className="hero-panel-visual">
-                <ThreeHero compact />
+                <ThreeHero compact variant="overview" />
                 <div className="model-caption">
-                  <span className="caption-dot cyan" /> MAGNETIC CORE
-                  <span className="caption-dot orange" /> WINDINGS
+                  <span className="caption-dot cyan" /> POWER TRANSFORMER
+                  <span className="caption-dot orange" /> RADIATORS
                 </div>
               </div>
 
@@ -1017,7 +1027,7 @@ export default function App() {
               </div>
               <div className="stat-box">
                 <Boxes size={18} />
-                <div><b>3D</b><span>Interactive model</span></div>
+                <div><b>3D</b><span>Interactive models</span></div>
               </div>
               <div className="stat-box">
                 <Award size={18} />
@@ -1141,19 +1151,46 @@ export default function App() {
             <div className="topic-model-panel animate-in">
               <div>
                 <span className="module-tag">VISUAL EXPLORATION</span>
-                <h3>Explore the transformer model</h3>
+                <h3>
+                  {topicModelVariant === 'theory'
+                    ? 'Magnetic core and windings'
+                    : topicModelVariant === 'construction'
+                      ? 'Exploded transformer assembly'
+                      : 'Complete power transformer'}
+                </h3>
                 <p>
-                  Move your pointer across the model to change its viewing
-                  angle. This starter model illustrates a laminated core and
-                  two windings.
+                  {topicModelVariant === 'theory'
+                    ? 'Examine the magnetic core, primary winding and secondary winding. The animated flux lines illustrate the magnetic path through the core.'
+                    : topicModelVariant === 'construction'
+                      ? 'Explore the transformer assembly with its major components separated to show how the parts fit together.'
+                      : 'Explore the external arrangement of an oil-filled power transformer, including its tank, radiators, conservator and bushings.'}
                 </p>
                 <div className="model-legend">
-                  <span><i className="legend-cyan" /> Laminated core</span>
-                  <span><i className="legend-orange" /> Primary winding</span>
-                  <span><i className="legend-blue" /> Secondary winding</span>
+                  {topicModelVariant === 'theory' ? (
+                    <>
+                      <span><i className="legend-cyan" /> Magnetic core</span>
+                      <span><i className="legend-orange" /> Primary winding</span>
+                      <span><i className="legend-blue" /> Secondary winding</span>
+                    </>
+                  ) : topicModelVariant === 'construction' ? (
+                    <>
+                      <span><i className="legend-cyan" /> Core assembly</span>
+                      <span><i className="legend-orange" /> Windings</span>
+                      <span><i className="legend-blue" /> Tank and fittings</span>
+                    </>
+                  ) : (
+                    <>
+                      <span><i className="legend-cyan" /> Main tank</span>
+                      <span><i className="legend-orange" /> Radiators</span>
+                      <span><i className="legend-blue" /> Bushings</span>
+                    </>
+                  )}
                 </div>
               </div>
-              <div className="topic-model"><ThreeHero compact /></div>
+
+              <div className="topic-model">
+                <ThreeHero compact variant={topicModelVariant} />
+              </div>
             </div>
 
             <div className="topic-content-grid">
