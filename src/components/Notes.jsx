@@ -1,18 +1,9 @@
 
 import { useEffect, useState } from 'react';
 import {
-  BookOpen,
-  Image as ImageIcon,
-  Save,
-  Eye,
-  Edit3,
-  ArrowLeft,
-  Upload,
-  FileText,
-  Loader2
+  BookOpen, Image as ImageIcon, Upload, Save, Eye,
+  Edit3, ArrowLeft, Loader2, FileText, CheckCircle2
 } from 'lucide-react';
-
-const BUCKET = 'magnetra-notes';
 
 const MODULES = [
   { id: 'theory', title: 'Transformer Theory' },
@@ -23,6 +14,8 @@ const MODULES = [
   { id: 'calculations', title: 'Transformer Calculations' }
 ];
 
+const BUCKET = 'magnetra-notes';
+
 export default function Notes({ profile, supabase }) {
   const isOwner = profile?.role === 'owner';
   const watermark = profile?.username || 'MAGNETRA STUDENT';
@@ -32,51 +25,36 @@ export default function Notes({ profile, supabase }) {
   const [selectedImages, setSelectedImages] = useState([]);
   const [loadedImages, setLoadedImages] = useState([]);
   const [imagesLoading, setImagesLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [editingId, setEditingId] = useState(null);
 
   const [title, setTitle] = useState('');
   const [moduleId, setModuleId] = useState('theory');
   const [detailedText, setDetailedText] = useState('');
-  const [editingId, setEditingId] = useState(null);
-
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState('');
-  const [noticeType, setNoticeType] = useState('success');
-  const [filterModule, setFilterModule] = useState('all');
 
   useEffect(() => {
     loadNotes();
-  }, [profile?.id]);
+  }, []);
 
   async function loadNotes() {
     setLoading(true);
     setNotice('');
 
-    try {
-      let query = supabase
-        .from('notes')
-        .select('*')
-        .order('created_at', { ascending: false });
+    const { data, error } = await supabase
+      .from('notes')
+      .select('*')
+      .order('created_at', { ascending: false });
 
-      if (!isOwner) {
-        query = query.eq('status', 'published');
-      }
-
-      const { data, error } = await query;
-
-      if (error) throw error;
-
+    if (error) {
+      setNotice(error.message);
+    } else {
       setNotes(data || []);
-    } catch (error) {
-      showNotice(error.message || 'Unable to load notes.', 'error');
-    } finally {
-      setLoading(false);
     }
-  }
 
-  function showNotice(message, type = 'success') {
-    setNotice(message);
-    setNoticeType(type);
+    setLoading(false);
   }
 
   function resetForm() {
@@ -85,40 +63,121 @@ export default function Notes({ profile, supabase }) {
     setDetailedText('');
     setSelectedImages([]);
     setEditingId(null);
-
-    const input = document.getElementById('mag-notes-file-input');
-    if (input) input.value = '';
   }
 
-  function startEditing(note) {
-    setTitle(note.title || '');
-    setModuleId(note.module_id || 'theory');
-    setDetailedText(note.detailed_text || '');
-    setEditingId(note.id);
-    setSelectedImages([]);
+  function startNewNote() {
+    resetForm();
     setSelectedNote(null);
     setNotice('');
+  }
 
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  async function openNote(note) {
+    setSelectedNote(note);
+    setLoadedImages([]);
+    setImagesLoading(true);
+    setNotice('');
+
+    const { data, error } = await supabase
+      .from('note_images')
+      .select('*')
+      .eq('note_id', note.id)
+      .order('sort_order', { ascending: true });
+
+    if (error) {
+      setNotice(error.message);
+      setImagesLoading(false);
+      return;
+    }
+
+    const imageResults = await Promise.all(
+      (data || []).map(async (item) => {
+        const { data: signed, error: signedError } =
+          await supabase.storage
+            .from(BUCKET)
+            .createSignedUrl(item.storage_path, 3600);
+
+        if (signedError) return null;
+
+        return {
+          id: item.id,
+          url: signed.signedUrl
+        };
+      })
+    );
+
+    setLoadedImages(imageResults.filter(Boolean));
+    setImagesLoading(false);
+  }
+
+  async function uploadImages(noteId) {
+    if (!selectedImages.length) return;
+
+    const uploadedRecords = [];
+
+    for (let i = 0; i < selectedImages.length; i++) {
+      const file = selectedImages[i];
+
+      if (!file.type.startsWith('image/')) {
+        throw new Error(`${file.name} is not an image.`);
+      }
+
+      const safeName = file.name
+        .replace(/[^a-zA-Z0-9._-]/g, '_');
+
+      const uniqueName =
+        `${Date.now()}-${Math.random().toString(36).slice(2)}-${safeName}`;
+
+      const storagePath = `${noteId}/${uniqueName}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from(BUCKET)
+        .upload(storagePath, file, {
+          cacheControl: '3600',
+          upsert: false
+        });
+
+      if (uploadError) {
+        throw uploadError;
+      }
+
+      uploadedRecords.push({
+        note_id: noteId,
+        storage_path: storagePath,
+        sort_order: i
+      });
+    }
+
+    if (uploadedRecords.length) {
+      const { error } = await supabase
+        .from('note_images')
+        .insert(uploadedRecords);
+
+      if (error) throw error;
+    }
   }
 
   async function saveNote(status) {
     if (!title.trim()) {
-      showNotice('Please enter a note title.', 'error');
+      setNotice('Please enter a note title.');
       return;
     }
 
     if (!moduleId) {
-      showNotice('Please select a module.', 'error');
+      setNotice('Please select a module.');
+      return;
+    }
+
+    if (!detailedText.trim()) {
+      setNotice('Please enter the detailed note text.');
       return;
     }
 
     setSaving(true);
     setNotice('');
 
-    let noteId = editingId;
-
     try {
+      let noteId = editingId;
+
       if (editingId) {
         const { error } = await supabase
           .from('notes')
@@ -142,120 +201,82 @@ export default function Notes({ profile, supabase }) {
             status,
             created_by: profile.id
           })
-          .select('id')
+          .select()
           .single();
 
         if (error) throw error;
-
         noteId = data.id;
       }
 
-      if (selectedImages.length > 0) {
-        const imageRecords = [];
+      await uploadImages(noteId);
 
-        for (let index = 0; index < selectedImages.length; index++) {
-          const file = selectedImages[index];
-          const safeName = file.name.replace(/[^\w.-]/g, '_');
-          const storagePath =
-            `${noteId}/${crypto.randomUUID()}-${safeName}`;
-
-          const { error: uploadError } = await supabase.storage
-            .from(BUCKET)
-            .upload(storagePath, file, {
-              cacheControl: '3600',
-              upsert: false,
-              contentType: file.type || 'application/octet-stream'
-            });
-
-          if (uploadError) throw uploadError;
-
-          imageRecords.push({
-            note_id: noteId,
-            storage_path: storagePath,
-            sort_order: index
-          });
-        }
-
-        const { error: imageError } = await supabase
-          .from('note_images')
-          .insert(imageRecords);
-
-        if (imageError) throw imageError;
-      }
-
-      showNotice(
+      setNotice(
         status === 'published'
           ? 'Note published successfully.'
-          : 'Note saved as draft.',
-        'success'
+          : 'Note saved as draft.'
       );
 
       resetForm();
+      setSelectedNote(null);
       await loadNotes();
     } catch (error) {
-      showNotice(
-        error.message || 'Unable to save note. Please try again.',
-        'error'
-      );
+      setNotice(`Could not save note: ${error.message}`);
     } finally {
       setSaving(false);
     }
   }
 
-  async function openNote(note) {
-    setSelectedNote(note);
-    setLoadedImages([]);
-    setImagesLoading(true);
+  function editNote(note) {
+    setEditingId(note.id);
+    setTitle(note.title);
+    setModuleId(note.module_id);
+    setDetailedText(note.detailed_text || '');
+    setSelectedImages([]);
+    setSelectedNote(null);
+    setNotice('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function changeStatus(note, status) {
     setNotice('');
 
-    try {
-      const { data, error } = await supabase
-        .from('note_images')
-        .select('id, storage_path, sort_order')
-        .eq('note_id', note.id)
-        .order('sort_order', { ascending: true });
+    const { error } = await supabase
+      .from('notes')
+      .update({
+        status,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', note.id);
 
-      if (error) throw error;
-
-      const imageResults = await Promise.all(
-        (data || []).map(async (item) => {
-          const { data: signedData, error: signedError } =
-            await supabase.storage
-              .from(BUCKET)
-              .createSignedUrl(item.storage_path, 3600);
-
-          if (signedError) {
-            return null;
-          }
-
-          return {
-            id: item.id,
-            url: signedData.signedUrl
-          };
-        })
-      );
-
-      setLoadedImages(imageResults.filter(Boolean));
-    } catch (error) {
-      showNotice(
-        error.message || 'Unable to load note images.',
-        'error'
-      );
-    } finally {
-      setImagesLoading(false);
+    if (error) {
+      setNotice(error.message);
+      return;
     }
+
+    setNotice(status === 'published'
+      ? 'Note published.'
+      : 'Note moved to drafts.'
+    );
+
+    setSelectedNote(null);
+    await loadNotes();
   }
 
-  function getModuleTitle(id) {
-    return MODULES.find((module) => module.id === id)?.title || id;
-  }
+  const visibleNotes = notes.filter((note) => {
+    const matchesModule =
+      filter === 'all' || note.module_id === filter;
 
-  const filteredNotes = notes.filter((note) => {
-    return filterModule === 'all' || note.module_id === filterModule;
+    return matchesModule;
   });
 
-  function protectionHandlers(event) {
-    event.preventDefault();
+  function Watermark() {
+    return (
+      <div className="mag-notes-watermark" aria-hidden="true">
+        {Array.from({ length: 6 }).map((_, index) => (
+          <span key={index}>{watermark}</span>
+        ))}
+      </div>
+    );
   }
 
   return (
@@ -263,51 +284,45 @@ export default function Notes({ profile, supabase }) {
       <div className="mag-notes-header">
         <div className="eyebrow">
           <BookOpen size={14} />
-          MAGNETRA KNOWLEDGE LIBRARY
+          MAGNETRA LEARNING RESOURCES
         </div>
 
-        <h1>Study Notes</h1>
+        <h1>Study <span>Notes</span></h1>
         <p>
           {isOwner
             ? 'Create, organize and publish study notes for your students.'
-            : 'Access your published transformer engineering study notes.'}
+            : 'Access your published transformer study materials.'}
         </p>
       </div>
 
       {notice && (
-        <div className={`mag-notes-status ${noticeType}`}>
+        <div className="mag-notes-status success">
           {notice}
         </div>
       )}
 
       {isOwner && !selectedNote && (
-        <section className="mag-notes-panel">
+        <div className="mag-notes-panel">
           <h2>
-            {editingId ? 'Edit Study Note' : 'Create New Study Note'}
+            {editingId ? 'Edit Study Note' : 'Create New Note'}
           </h2>
 
-          <form
-            className="mag-notes-form"
-            onSubmit={(event) => event.preventDefault()}
-          >
+          <div className="mag-notes-form">
             <div className="mag-notes-field">
-              <label htmlFor="mag-notes-title">1. Note Title</label>
+              <label>01 — Note Title</label>
               <input
-                id="mag-notes-title"
                 type="text"
                 value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder="Enter the title of this note"
-                maxLength={180}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Enter note title..."
               />
             </div>
 
             <div className="mag-notes-field">
-              <label htmlFor="mag-notes-module">Select Module</label>
+              <label>Module</label>
               <select
-                id="mag-notes-module"
                 value={moduleId}
-                onChange={(event) => setModuleId(event.target.value)}
+                onChange={(e) => setModuleId(e.target.value)}
               >
                 {MODULES.map((module) => (
                   <option key={module.id} value={module.id}>
@@ -318,25 +333,19 @@ export default function Notes({ profile, supabase }) {
             </div>
 
             <div className="mag-notes-field">
-              <label htmlFor="mag-notes-file-input">
-                2. Upload Images
-              </label>
-
+              <label>02 — Upload Images</label>
               <input
-                id="mag-notes-file-input"
                 type="file"
                 accept="image/*"
                 multiple
-                onChange={(event) => {
-                  setSelectedImages(
-                    Array.from(event.target.files || [])
-                  );
-                }}
+                onChange={(e) =>
+                  setSelectedImages(Array.from(e.target.files || []))
+                }
               />
 
               <span className="mag-notes-hint">
-                Select multiple images together. You can add any number
-                of images, subject to your available storage space.
+                Select multiple images together. You can add more images
+                when editing an existing note. Upload images only.
               </span>
 
               {selectedImages.length > 0 && (
@@ -347,62 +356,53 @@ export default function Notes({ profile, supabase }) {
             </div>
 
             <div className="mag-notes-field">
-              <label htmlFor="mag-notes-detailed-text">
-                3. Detailed Text
-              </label>
-
+              <label>03 — Detailed Text</label>
               <textarea
-                id="mag-notes-detailed-text"
                 value={detailedText}
-                onChange={(event) => setDetailedText(event.target.value)}
-                placeholder="Write the detailed explanation for this topic..."
+                onChange={(e) => setDetailedText(e.target.value)}
+                placeholder="Write the complete study notes here..."
               />
             </div>
 
             <div className="mag-notes-actions">
               <button
-                type="button"
                 className="primary-button"
                 disabled={saving}
                 onClick={() => saveNote('draft')}
               >
-                {saving ? (
-                  <Loader2 size={15} className="spinner" />
-                ) : (
-                  <Save size={15} />
-                )}
+                {saving
+                  ? <Loader2 size={15} className="spinner" />
+                  : <Save size={15} />}
                 Save Draft
               </button>
 
               <button
-                type="button"
                 className="primary-button"
                 disabled={saving}
                 onClick={() => saveNote('published')}
               >
-                <Upload size={15} />
+                {saving
+                  ? <Loader2 size={15} className="spinner" />
+                  : <Upload size={15} />}
                 Publish Note
               </button>
 
               {editingId && (
                 <button
-                  type="button"
                   className="outline-button"
-                  disabled={saving}
                   onClick={resetForm}
                 >
                   Cancel Editing
                 </button>
               )}
             </div>
-          </form>
-        </section>
+          </div>
+        </div>
       )}
 
       {selectedNote ? (
-        <section className="mag-notes-viewer">
+        <div className="mag-notes-viewer">
           <button
-            type="button"
             className="back-link"
             onClick={() => {
               setSelectedNote(null);
@@ -414,27 +414,50 @@ export default function Notes({ profile, supabase }) {
           </button>
 
           <div className="module-tag">
-            {getModuleTitle(selectedNote.module_id)}
+            {MODULES.find((m) => m.id === selectedNote.module_id)?.title}
           </div>
 
           <h2>{selectedNote.title}</h2>
 
-          <div
-            onContextMenu={protectionHandlers}
-            onCopy={protectionHandlers}
-            onCut={protectionHandlers}
-            onDragStart={protectionHandlers}
-          >
-            {imagesLoading ? (
-              <div className="mag-notes-empty">
-                Loading note images...
-              </div>
-            ) : loadedImages.length > 0 ? (
+          {isOwner && (
+            <div className="mag-notes-actions">
+              <button
+                className="outline-button"
+                onClick={() => editNote(selectedNote)}
+              >
+                <Edit3 size={14} /> Edit Note
+              </button>
+
+              <button
+                className="outline-button"
+                onClick={() => changeStatus(
+                  selectedNote,
+                  selectedNote.status === 'published'
+                    ? 'draft'
+                    : 'published'
+                )}
+              >
+                {selectedNote.status === 'published'
+                  ? 'Unpublish'
+                  : 'Publish'}
+              </button>
+            </div>
+          )}
+
+          {imagesLoading ? (
+            <div className="mag-notes-empty">
+              <Loader2 size={18} className="spinner" />
+              Loading images...
+            </div>
+          ) : (
+            loadedImages.length > 0 && (
               <div className="mag-notes-images">
                 {loadedImages.map((image) => (
                   <div
                     className="mag-notes-image-wrap"
                     key={image.id}
+                    onContextMenu={(e) => e.preventDefault()}
+                    onDragStart={(e) => e.preventDefault()}
                   >
                     <img
                       src={image.url}
@@ -442,41 +465,31 @@ export default function Notes({ profile, supabase }) {
                       loading="lazy"
                       draggable="false"
                     />
-
-                    <div className="mag-notes-watermark">
-                      {Array.from({ length: 6 }).map((_, index) => (
-                        <span key={index}>{watermark}</span>
-                      ))}
-                    </div>
+                    <Watermark />
                   </div>
                 ))}
               </div>
-            ) : (
-              <div className="mag-notes-empty">
-                No images have been added to this note.
-              </div>
-            )}
+            )
+          )}
 
-            <div className="mag-notes-text">
-              {selectedNote.detailed_text || 'No detailed text available.'}
-
-              <div className="mag-notes-watermark">
-                {Array.from({ length: 6 }).map((_, index) => (
-                  <span key={index}>{watermark}</span>
-                ))}
-              </div>
-            </div>
+          <div
+            className="mag-notes-text"
+            onContextMenu={(e) => e.preventDefault()}
+            onCopy={(e) => e.preventDefault()}
+            onCut={(e) => e.preventDefault()}
+          >
+            <Watermark />
+            {selectedNote.detailed_text}
           </div>
-        </section>
+        </div>
       ) : (
         <>
           <div className="mag-notes-panel">
             <div className="mag-notes-field">
-              <label htmlFor="mag-notes-filter">Filter by Module</label>
+              <label>Filter Notes by Module</label>
               <select
-                id="mag-notes-filter"
-                value={filterModule}
-                onChange={(event) => setFilterModule(event.target.value)}
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
               >
                 <option value="all">All Modules</option>
                 {MODULES.map((module) => (
@@ -488,67 +501,61 @@ export default function Notes({ profile, supabase }) {
             </div>
           </div>
 
-          {loading ? (
-            <div className="mag-notes-empty">
-              Loading notes...
-            </div>
-          ) : filteredNotes.length === 0 ? (
-            <div className="mag-notes-empty">
-              <FileText size={25} />
-              <p>No notes available in this section yet.</p>
-            </div>
-          ) : (
-            <div className="mag-notes-list">
-              {filteredNotes.map((note) => (
-                <article className="mag-notes-card" key={note.id}>
+          <div className="mag-notes-list">
+            {loading ? (
+              <div className="mag-notes-empty">
+                Loading notes...
+              </div>
+            ) : visibleNotes.length === 0 ? (
+              <div className="mag-notes-empty">
+                <FileText size={22} />
+                <p>No notes available in this module yet.</p>
+              </div>
+            ) : (
+              visibleNotes.map((note) => (
+                <div className="mag-notes-card" key={note.id}>
                   <div className="module-tag">
-                    {getModuleTitle(note.module_id)}
+                    {MODULES.find((m) => m.id === note.module_id)?.title}
                   </div>
 
                   <h3>{note.title}</h3>
 
                   <p>
-                    {note.detailed_text
-                      ? `${note.detailed_text.slice(0, 130)}${note.detailed_text.length > 130 ? '...' : ''}`
-                      : 'Open this note to view its images and content.'}
+                    {(note.detailed_text || '').slice(0, 130)}
+                    {note.detailed_text?.length > 130 ? '...' : ''}
                   </p>
 
-                  <div className="mag-notes-card-meta">
-                    <span>
-                      {note.status === 'published' ? 'PUBLISHED' : 'DRAFT'}
-                    </span>
-                    <span>
-                      {note.created_at
-                        ? new Date(note.created_at).toLocaleDateString()
-                        : ''}
-                    </span>
-                  </div>
+                  {isOwner && (
+                    <div className="mag-notes-card-meta">
+                      <span>
+                        {note.status === 'published'
+                          ? 'PUBLISHED'
+                          : 'DRAFT'}
+                      </span>
+                    </div>
+                  )}
 
-                  <div className="mag-notes-actions" style={{ marginTop: 14 }}>
+                  <div className="mag-notes-actions">
                     <button
-                      type="button"
                       className="primary-button"
                       onClick={() => openNote(note)}
                     >
-                      <Eye size={14} />
-                      View Note
+                      <Eye size={14} /> Open Note
                     </button>
 
                     {isOwner && (
                       <button
-                        type="button"
                         className="outline-button"
-                        onClick={() => startEditing(note)}
+                        onClick={() => editNote(note)}
                       >
-                        <Edit3 size={14} />
-                        Edit
+                        <Edit3 size={14} /> Edit
                       </button>
                     )}
                   </div>
-                </article>
-              ))}
-            </div>
-          )}
+                </div>
+              ))
+            )}
+          </div>
         </>
       )}
     </div>
