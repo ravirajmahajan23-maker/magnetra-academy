@@ -762,15 +762,17 @@ export default function App() {
           >
             <GraduationCap size={17} /> Practical exam
           </button>
-<button
-  className={page === 'notes' ? 'active' : ''}
-  onClick={() => {
-    setPage('notes');
-    setMobileNav(false);
-  }}
->
-  <BookOpen size={17} /> Notes
-</button>
+
+          <button
+            className={page === 'notes' ? 'active' : ''}
+            onClick={() => {
+              setPage('notes');
+              setMobileNav(false);
+            }}
+          >
+            <BookOpen size={17} /> Notes
+          </button>
+
           {profile.role === 'owner' && (
             <>
               <div className="sidebar-label owner-label">OWNER CONTROL</div>
@@ -854,11 +856,13 @@ export default function App() {
                     ? 'Practice exam'
                     : page === 'practical'
                       ? 'Practical exam'
-                      : page === 'students'
-                        ? 'Student accounts'
-                        : page === 'owner-info'
-                          ? 'Owner security'
-                          : 'Overview'}
+                      : page === 'notes'
+                        ? 'Study notes'
+                        : page === 'students'
+                          ? 'Student accounts'
+                          : page === 'owner-info'
+                            ? 'Owner security'
+                            : 'Overview'}
             </b>
           </div>
 
@@ -1303,6 +1307,14 @@ export default function App() {
 
         {page === 'practical' && (
           <PracticalExam
+            profile={profile}
+            supabase={supabase}
+          />
+        )}
+
+        {/* NOTES PAGE */}
+        {page === 'notes' && (
+          <Notes
             profile={profile}
             supabase={supabase}
           />
