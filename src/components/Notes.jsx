@@ -18,7 +18,7 @@ const BUCKET = 'magnetra-notes';
 
 export default function Notes({ profile, supabase }) {
   const isOwner = profile?.role === 'owner';
-  const watermark = profile?.username || 'MAGNETRA STUDENT';
+  const watermark = 'MAGNETRA ENGINEERING ACADEMY WORKSPACE';
 
   const [notes, setNotes] = useState([]);
   const [selectedNote, setSelectedNote] = useState(null);
