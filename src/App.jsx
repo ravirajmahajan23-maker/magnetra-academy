@@ -9,6 +9,7 @@ import {
 import { gsap } from 'gsap';
 import AuthScreen from './components/AuthScreen.jsx';
 import PracticalExam from './components/PracticalExam.jsx';
+import Notes from './components/Notes.jsx';
 import ThreeHero from './components/ThreeHero.jsx';
 import { courseCategories, starterExam } from './data/course.js';
 import { isSupabaseConfigured, supabase } from './lib/supabase.js';
