@@ -291,3 +291,284 @@ button:disabled { cursor: not-allowed; opacity: .55; }
     min-height: 130px;
   }
 }
+
+/* =========================================
+   MAGNETRA NOTES SECTION
+========================================= */
+
+.mag-notes-page {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 34px 0 50px;
+}
+
+.mag-notes-header {
+  margin-bottom: 24px;
+}
+
+.mag-notes-header h1 {
+  margin: 10px 0 7px;
+  font-size: clamp(28px, 3vw, 40px);
+  letter-spacing: -.05em;
+}
+
+.mag-notes-header p {
+  color: #8da5b7;
+  font-size: 11px;
+  line-height: 1.8;
+}
+
+.mag-notes-panel {
+  padding: 21px;
+  margin-bottom: 17px;
+  border: 1px solid rgba(55, 200, 245, .2);
+  border-radius: 14px;
+  background: linear-gradient(145deg, #102235, #0a1928);
+}
+
+.mag-notes-panel h2 {
+  margin: 0 0 17px;
+  font-size: 15px;
+}
+
+.mag-notes-form {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.mag-notes-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.mag-notes-field label {
+  color: #8daabd;
+  font: 9px var(--mono);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
+.mag-notes-field input,
+.mag-notes-field textarea,
+.mag-notes-field select {
+  width: 100%;
+  min-width: 0;
+  padding: 12px 13px;
+  color: #e8f1f8;
+  background: #071522;
+  border: 1px solid rgba(132, 174, 202, .2);
+  border-radius: 9px;
+  outline: none;
+  font: inherit;
+  font-size: 11px;
+}
+
+.mag-notes-field textarea {
+  min-height: 220px;
+  resize: vertical;
+  line-height: 1.8;
+}
+
+.mag-notes-field input:focus,
+.mag-notes-field textarea:focus,
+.mag-notes-field select:focus {
+  border-color: rgba(55, 200, 245, .6);
+}
+
+.mag-notes-field input[type="file"] {
+  padding: 13px;
+}
+
+.mag-notes-hint {
+  color: #718da2;
+  font-size: 9px;
+  line-height: 1.6;
+}
+
+.mag-notes-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.mag-notes-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px;
+}
+
+.mag-notes-card {
+  padding: 17px;
+  border: 1px solid rgba(123, 173, 203, .15);
+  border-radius: 12px;
+  background: linear-gradient(145deg, #102235, #0b1928);
+}
+
+.mag-notes-card h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+.mag-notes-card p {
+  color: #8da5b7;
+  font-size: 10px;
+  line-height: 1.7;
+}
+
+.mag-notes-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+  color: #70a3bd;
+  font: 8px var(--mono);
+}
+
+.mag-notes-viewer {
+  margin-top: 18px;
+  padding: 21px;
+  border: 1px solid rgba(55, 200, 245, .2);
+  border-radius: 14px;
+  background: #0c1e2e;
+}
+
+.mag-notes-viewer h2 {
+  margin: 0 0 18px;
+  font-size: 21px;
+  line-height: 1.4;
+}
+
+.mag-notes-images {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px;
+  margin: 18px 0;
+}
+
+.mag-notes-image-wrap {
+  position: relative;
+  overflow: hidden;
+  min-width: 0;
+  border: 1px solid rgba(123, 173, 203, .17);
+  border-radius: 10px;
+  background: #07111f;
+}
+
+.mag-notes-image-wrap img {
+  display: block;
+  width: 100%;
+  max-height: 520px;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.mag-notes-text {
+  position: relative;
+  overflow: hidden;
+  padding: 19px;
+  border: 1px solid rgba(123, 173, 203, .13);
+  border-radius: 10px;
+  background: rgba(4, 16, 28, .65);
+  color: #b4c7d4;
+  font-size: 11px;
+  line-height: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.mag-notes-watermark {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  align-items: center;
+  justify-items: center;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.mag-notes-watermark span {
+  color: rgba(160, 220, 245, .17);
+  font: 800 11px var(--mono);
+  letter-spacing: .12em;
+  white-space: nowrap;
+  transform: rotate(-25deg);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .5);
+}
+
+.mag-notes-image-wrap .mag-notes-watermark span {
+  color: rgba(180, 230, 250, .42);
+  font-size: 10px;
+}
+
+.mag-notes-status {
+  margin: 12px 0;
+  padding: 11px 13px;
+  border-radius: 9px;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.mag-notes-status.success {
+  color: #9df1ca;
+  background: rgba(33, 136, 99, .12);
+  border: 1px solid rgba(66, 211, 151, .22);
+}
+
+.mag-notes-status.error {
+  color: #ffc0c5;
+  background: rgba(164, 48, 63, .13);
+  border: 1px solid rgba(255, 107, 120, .25);
+}
+
+.mag-notes-empty {
+  padding: 35px 15px;
+  text-align: center;
+  color: #7893a6;
+  font-size: 10px;
+  border: 1px dashed rgba(123, 173, 203, .2);
+  border-radius: 12px;
+}
+
+.mag-notes-page button,
+.mag-notes-page input,
+.mag-notes-page textarea {
+  max-width: 100%;
+}
+
+@media (max-width: 650px) {
+  .mag-notes-page {
+    padding-top: 25px;
+  }
+
+  .mag-notes-panel,
+  .mag-notes-viewer {
+    padding: 15px;
+  }
+
+  .mag-notes-list,
+  .mag-notes-images {
+    grid-template-columns: 1fr;
+  }
+
+  .mag-notes-text {
+    padding: 13px;
+    font-size: 10px;
+  }
+
+  .mag-notes-actions {
+    flex-direction: column;
+  }
+
+  .mag-notes-actions button {
+    width: 100%;
+  }
+}
