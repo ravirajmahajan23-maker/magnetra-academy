@@ -762,7 +762,15 @@ export default function App() {
           >
             <GraduationCap size={17} /> Practical exam
           </button>
-
+<button
+  className={page === 'notes' ? 'active' : ''}
+  onClick={() => {
+    setPage('notes');
+    setMobileNav(false);
+  }}
+>
+  <BookOpen size={17} /> Notes
+</button>
           {profile.role === 'owner' && (
             <>
               <div className="sidebar-label owner-label">OWNER CONTROL</div>
