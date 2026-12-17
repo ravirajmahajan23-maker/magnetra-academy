@@ -572,3 +572,73 @@ button:disabled { cursor: not-allowed; opacity: .55; }
     width: 100%;
   }
 }
+
+/* =================================
+   MAGNETRA PDF DOCUMENT VIEWER
+================================= */
+
+.mag-pdf-viewer {
+  width: 100%;
+  margin: 24px auto;
+  overflow: hidden;
+}
+
+.mag-pdf-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  width: 100%;
+  padding: 16px 8px;
+  overflow-x: auto;
+  background: #050d18;
+  border: 1px solid rgba(90, 170, 220, 0.2);
+  border-radius: 14px;
+}
+
+.mag-pdf-page {
+  position: relative;
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  background: #ffffff;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
+}
+
+.mag-pdf-canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.mag-pdf-page-watermark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 90%;
+  transform: translate(-50%, -50%) rotate(-35deg);
+  color: rgba(15, 65, 100, 0.16);
+  font-size: clamp(12px, 2vw, 23px);
+  font-weight: 800;
+  letter-spacing: 2px;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  z-index: 2;
+}
+
+@media (max-width: 600px) {
+  .mag-pdf-pages {
+    padding: 8px 4px;
+    gap: 14px;
+  }
+
+  .mag-pdf-page-watermark {
+    font-size: 11px;
+    letter-spacing: 1px;
+  }
+}
