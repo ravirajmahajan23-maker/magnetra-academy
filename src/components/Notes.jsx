@@ -9,9 +9,10 @@ import {
   Trash2,
   ArrowLeft,
   Loader2,
-  FileText,
-  FileUp
+  FileText
 } from 'lucide-react';
+
+import PdfDocumentViewer from './PdfDocumentViewer.jsx';
 
 const MODULES = [
   { id: 'theory', title: 'Transformer Theory' },
@@ -155,6 +156,7 @@ export default function Notes({ profile, supabase }) {
           .single();
 
         if (error) throw error;
+
         noteId = data.id;
       }
 
@@ -219,6 +221,7 @@ export default function Notes({ profile, supabase }) {
     setSelectedNote(null);
     setPdfUrl('');
     setNotice('');
+
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -240,6 +243,7 @@ export default function Notes({ profile, supabase }) {
 
     setSelectedNote(null);
     setPdfUrl('');
+
     setNotice(
       status === 'published'
         ? 'PDF note published.'
@@ -278,6 +282,7 @@ export default function Notes({ profile, supabase }) {
       setSelectedNote(null);
       setPdfUrl('');
       setNotice('PDF note deleted successfully.');
+
       await loadNotes();
     } catch (error) {
       setNotice(`Could not delete note: ${error.message}`);
@@ -299,7 +304,9 @@ export default function Notes({ profile, supabase }) {
           MAGNETRA LEARNING RESOURCES
         </div>
 
-        <h1>Study <span>Notes</span></h1>
+        <h1>
+          Study <span>Notes</span>
+        </h1>
 
         <p>
           {isOwner
@@ -470,20 +477,10 @@ export default function Notes({ profile, supabase }) {
           )}
 
           {pdfUrl ? (
-            <div className="mag-pdf-container">
-
-              <div className="mag-pdf-watermark" aria-hidden="true">
-                MAGNETRA ENGINEERING ACADEMY WORKSPACE
-              </div>
-
-              <iframe
-                className="mag-pdf-frame"
-                src={`${pdfUrl}#toolbar=0&navpanes=0&scrollbar=0`}
-                title={selectedNote.title}
-                onContextMenu={(e) => e.preventDefault()}
-              />
-
-            </div>
+            <PdfDocumentViewer
+              url={pdfUrl}
+              title={selectedNote.title}
+            />
           ) : (
             <div className="mag-notes-empty">
               <Loader2 size={20} className="spinner" />
@@ -494,6 +491,7 @@ export default function Notes({ profile, supabase }) {
         </div>
       ) : (
         <>
+
           <div className="mag-notes-panel">
             <div className="mag-notes-field">
               <label>Filter PDF Notes by Module</label>
