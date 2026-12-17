@@ -1,3 +1,4 @@
+
 {
   "name": "magnetra-engineering-academy",
   "private": true,
@@ -12,6 +13,7 @@
     "@supabase/supabase-js": "latest",
     "gsap": "latest",
     "lucide-react": "latest",
+    "pdfjs-dist": "^5.4.149",
     "react": "latest",
     "react-dom": "latest",
     "three": "latest"
