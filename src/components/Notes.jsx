@@ -1,8 +1,16 @@
 
 import { useEffect, useState } from 'react';
 import {
-  BookOpen, Image as ImageIcon, Upload, Save, Eye,
-  Edit3, ArrowLeft, Loader2, FileText, CheckCircle2
+  BookOpen,
+  Upload,
+  Save,
+  Eye,
+  Edit3,
+  Trash2,
+  ArrowLeft,
+  Loader2,
+  FileText,
+  FileUp
 } from 'lucide-react';
 
 const MODULES = [
@@ -18,22 +26,18 @@ const BUCKET = 'magnetra-notes';
 
 export default function Notes({ profile, supabase }) {
   const isOwner = profile?.role === 'owner';
-  const watermark = 'MAGNETRA ENGINEERING ACADEMY WORKSPACE';
 
   const [notes, setNotes] = useState([]);
   const [selectedNote, setSelectedNote] = useState(null);
-  const [selectedImages, setSelectedImages] = useState([]);
-  const [loadedImages, setLoadedImages] = useState([]);
-  const [imagesLoading, setImagesLoading] = useState(false);
+  const [pdfUrl, setPdfUrl] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
   const [filter, setFilter] = useState('all');
   const [editingId, setEditingId] = useState(null);
-
   const [title, setTitle] = useState('');
   const [moduleId, setModuleId] = useState('theory');
-  const [detailedText, setDetailedText] = useState('');
+  const [selectedPdf, setSelectedPdf] = useState(null);
 
   useEffect(() => {
     loadNotes();
@@ -41,11 +45,11 @@ export default function Notes({ profile, supabase }) {
 
   async function loadNotes() {
     setLoading(true);
-    setNotice('');
 
     const { data, error } = await supabase
       .from('notes')
       .select('*')
+      .not('pdf_storage_path', 'is', null)
       .order('created_at', { ascending: false });
 
     if (error) {
@@ -60,116 +64,59 @@ export default function Notes({ profile, supabase }) {
   function resetForm() {
     setTitle('');
     setModuleId('theory');
-    setDetailedText('');
-    setSelectedImages([]);
+    setSelectedPdf(null);
     setEditingId(null);
   }
 
   function startNewNote() {
     resetForm();
     setSelectedNote(null);
+    setPdfUrl('');
     setNotice('');
   }
 
   async function openNote(note) {
     setSelectedNote(note);
-    setLoadedImages([]);
-    setImagesLoading(true);
+    setPdfUrl('');
     setNotice('');
 
-    const { data, error } = await supabase
-      .from('note_images')
-      .select('*')
-      .eq('note_id', note.id)
-      .order('sort_order', { ascending: true });
+    const { data, error } = await supabase.storage
+      .from(BUCKET)
+      .createSignedUrl(note.pdf_storage_path, 3600);
 
     if (error) {
-      setNotice(error.message);
-      setImagesLoading(false);
+      setNotice(`Could not open PDF: ${error.message}`);
       return;
     }
 
-    const imageResults = await Promise.all(
-      (data || []).map(async (item) => {
-        const { data: signed, error: signedError } =
-          await supabase.storage
-            .from(BUCKET)
-            .createSignedUrl(item.storage_path, 3600);
-
-        if (signedError) return null;
-
-        return {
-          id: item.id,
-          url: signed.signedUrl
-        };
-      })
-    );
-
-    setLoadedImages(imageResults.filter(Boolean));
-    setImagesLoading(false);
-  }
-
-  async function uploadImages(noteId) {
-    if (!selectedImages.length) return;
-
-    const uploadedRecords = [];
-
-    for (let i = 0; i < selectedImages.length; i++) {
-      const file = selectedImages[i];
-
-      if (!file.type.startsWith('image/')) {
-        throw new Error(`${file.name} is not an image.`);
-      }
-
-      const safeName = file.name
-        .replace(/[^a-zA-Z0-9._-]/g, '_');
-
-      const uniqueName =
-        `${Date.now()}-${Math.random().toString(36).slice(2)}-${safeName}`;
-
-      const storagePath = `${noteId}/${uniqueName}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from(BUCKET)
-        .upload(storagePath, file, {
-          cacheControl: '3600',
-          upsert: false
-        });
-
-      if (uploadError) {
-        throw uploadError;
-      }
-
-      uploadedRecords.push({
-        note_id: noteId,
-        storage_path: storagePath,
-        sort_order: i
-      });
-    }
-
-    if (uploadedRecords.length) {
-      const { error } = await supabase
-        .from('note_images')
-        .insert(uploadedRecords);
-
-      if (error) throw error;
-    }
+    setPdfUrl(data.signedUrl);
   }
 
   async function saveNote(status) {
     if (!title.trim()) {
-      setNotice('Please enter a note title.');
+      setNotice('Please enter the PDF note title.');
       return;
     }
 
     if (!moduleId) {
-      setNotice('Please select a module.');
+      setNotice('Please select a course module.');
       return;
     }
 
-    if (!detailedText.trim()) {
-      setNotice('Please enter the detailed note text.');
+    if (!editingId && !selectedPdf) {
+      setNotice('Please select a PDF file.');
       return;
+    }
+
+    if (selectedPdf) {
+      const isPdf =
+        selectedPdf.type === 'application/pdf' ||
+        selectedPdf.name.toLowerCase().endsWith('.pdf');
+
+      if (!isPdf) {
+        setNotice('Only PDF files are allowed.');
+        return;
+      }
     }
 
     setSaving(true);
@@ -177,14 +124,17 @@ export default function Notes({ profile, supabase }) {
 
     try {
       let noteId = editingId;
+      let oldPath = null;
 
       if (editingId) {
+        const existing = notes.find((n) => n.id === editingId);
+        oldPath = existing?.pdf_storage_path || null;
+
         const { error } = await supabase
           .from('notes')
           .update({
             title: title.trim(),
             module_id: moduleId,
-            detailed_text: detailedText,
             status,
             updated_at: new Date().toISOString()
           })
@@ -197,7 +147,7 @@ export default function Notes({ profile, supabase }) {
           .insert({
             title: title.trim(),
             module_id: moduleId,
-            detailed_text: detailedText,
+            detailed_text: '',
             status,
             created_by: profile.id
           })
@@ -208,19 +158,54 @@ export default function Notes({ profile, supabase }) {
         noteId = data.id;
       }
 
-      await uploadImages(noteId);
+      if (selectedPdf) {
+        const safeName = selectedPdf.name.replace(
+          /[^a-zA-Z0-9._-]/g,
+          '_'
+        );
+
+        const storagePath =
+          `pdf/${noteId}/${Date.now()}-${safeName}`;
+
+        const { error: uploadError } = await supabase.storage
+          .from(BUCKET)
+          .upload(storagePath, selectedPdf, {
+            cacheControl: '3600',
+            contentType: 'application/pdf',
+            upsert: false
+          });
+
+        if (uploadError) throw uploadError;
+
+        const { error: updateError } = await supabase
+          .from('notes')
+          .update({
+            pdf_storage_path: storagePath,
+            pdf_file_name: selectedPdf.name,
+            updated_at: new Date().toISOString()
+          })
+          .eq('id', noteId);
+
+        if (updateError) throw updateError;
+
+        if (oldPath) {
+          await supabase.storage
+            .from(BUCKET)
+            .remove([oldPath]);
+        }
+      }
 
       setNotice(
         status === 'published'
-          ? 'Note published successfully.'
-          : 'Note saved as draft.'
+          ? 'PDF note published successfully.'
+          : 'PDF note saved as draft.'
       );
 
       resetForm();
       setSelectedNote(null);
       await loadNotes();
     } catch (error) {
-      setNotice(`Could not save note: ${error.message}`);
+      setNotice(`Could not save PDF note: ${error.message}`);
     } finally {
       setSaving(false);
     }
@@ -230,9 +215,9 @@ export default function Notes({ profile, supabase }) {
     setEditingId(note.id);
     setTitle(note.title);
     setModuleId(note.module_id);
-    setDetailedText(note.detailed_text || '');
-    setSelectedImages([]);
+    setSelectedPdf(null);
     setSelectedNote(null);
+    setPdfUrl('');
     setNotice('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -253,34 +238,61 @@ export default function Notes({ profile, supabase }) {
       return;
     }
 
-    setNotice(status === 'published'
-      ? 'Note published.'
-      : 'Note moved to drafts.'
+    setSelectedNote(null);
+    setPdfUrl('');
+    setNotice(
+      status === 'published'
+        ? 'PDF note published.'
+        : 'PDF note moved to drafts.'
     );
 
-    setSelectedNote(null);
     await loadNotes();
   }
 
-  const visibleNotes = notes.filter((note) => {
-    const matchesModule =
-      filter === 'all' || note.module_id === filter;
-
-    return matchesModule;
-  });
-
-  function Watermark() {
-    return (
-      <div className="mag-notes-watermark" aria-hidden="true">
-        {Array.from({ length: 6 }).map((_, index) => (
-          <span key={index}>{watermark}</span>
-        ))}
-      </div>
+  async function deleteNote(note) {
+    const confirmed = window.confirm(
+      `Delete "${note.title}" permanently?`
     );
+
+    if (!confirmed) return;
+
+    setSaving(true);
+    setNotice('');
+
+    try {
+      if (note.pdf_storage_path) {
+        const { error: storageError } = await supabase.storage
+          .from(BUCKET)
+          .remove([note.pdf_storage_path]);
+
+        if (storageError) throw storageError;
+      }
+
+      const { error } = await supabase
+        .from('notes')
+        .delete()
+        .eq('id', note.id);
+
+      if (error) throw error;
+
+      setSelectedNote(null);
+      setPdfUrl('');
+      setNotice('PDF note deleted successfully.');
+      await loadNotes();
+    } catch (error) {
+      setNotice(`Could not delete note: ${error.message}`);
+    } finally {
+      setSaving(false);
+    }
   }
+
+  const visibleNotes = notes.filter((note) =>
+    filter === 'all' || note.module_id === filter
+  );
 
   return (
     <div className="mag-notes-page">
+
       <div className="mag-notes-header">
         <div className="eyebrow">
           <BookOpen size={14} />
@@ -288,38 +300,43 @@ export default function Notes({ profile, supabase }) {
         </div>
 
         <h1>Study <span>Notes</span></h1>
+
         <p>
           {isOwner
-            ? 'Create, organize and publish study notes for your students.'
-            : 'Access your published transformer study materials.'}
+            ? 'Manage and publish PDF study materials.'
+            : 'Access your published PDF study materials.'}
         </p>
       </div>
 
       {notice && (
-        <div className="mag-notes-status success">
+        <div className="mag-notes-status">
           {notice}
         </div>
       )}
 
       {isOwner && !selectedNote && (
         <div className="mag-notes-panel">
+
           <h2>
-            {editingId ? 'Edit Study Note' : 'Create New Note'}
+            {editingId ? 'Edit PDF Note' : 'Upload New PDF Note'}
           </h2>
 
           <div className="mag-notes-form">
+
             <div className="mag-notes-field">
-              <label>01 — Note Title</label>
+              <label>01 — PDF Note Title</label>
+
               <input
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Enter note title..."
+                placeholder="Enter PDF note title..."
               />
             </div>
 
             <div className="mag-notes-field">
-              <label>Module</label>
+              <label>Course Module</label>
+
               <select
                 value={moduleId}
                 onChange={(e) => setModuleId(e.target.value)}
@@ -333,38 +350,30 @@ export default function Notes({ profile, supabase }) {
             </div>
 
             <div className="mag-notes-field">
-              <label>02 — Upload Images</label>
+              <label>02 — Upload PDF File</label>
+
               <input
                 type="file"
-                accept="image/*"
-                multiple
+                accept=".pdf,application/pdf"
                 onChange={(e) =>
-                  setSelectedImages(Array.from(e.target.files || []))
+                  setSelectedPdf(e.target.files?.[0] || null)
                 }
               />
 
               <span className="mag-notes-hint">
-                Select multiple images together. You can add more images
-                when editing an existing note. Upload images only.
+                Select one PDF file. When editing, upload a new
+                PDF only if you want to replace the existing file.
               </span>
 
-              {selectedImages.length > 0 && (
+              {selectedPdf && (
                 <span className="mag-notes-hint">
-                  {selectedImages.length} image(s) selected.
+                  Selected: {selectedPdf.name}
                 </span>
               )}
             </div>
 
-            <div className="mag-notes-field">
-              <label>03 — Detailed Text</label>
-              <textarea
-                value={detailedText}
-                onChange={(e) => setDetailedText(e.target.value)}
-                placeholder="Write the complete study notes here..."
-              />
-            </div>
-
             <div className="mag-notes-actions">
+
               <button
                 className="primary-button"
                 disabled={saving}
@@ -384,7 +393,7 @@ export default function Notes({ profile, supabase }) {
                 {saving
                   ? <Loader2 size={15} className="spinner" />
                   : <Upload size={15} />}
-                Publish Note
+                Publish PDF
               </button>
 
               {editingId && (
@@ -395,6 +404,7 @@ export default function Notes({ profile, supabase }) {
                   Cancel Editing
                 </button>
               )}
+
             </div>
           </div>
         </div>
@@ -402,11 +412,12 @@ export default function Notes({ profile, supabase }) {
 
       {selectedNote ? (
         <div className="mag-notes-viewer">
+
           <button
             className="back-link"
             onClick={() => {
               setSelectedNote(null);
-              setLoadedImages([]);
+              setPdfUrl('');
             }}
           >
             <ArrowLeft size={15} />
@@ -414,18 +425,22 @@ export default function Notes({ profile, supabase }) {
           </button>
 
           <div className="module-tag">
-            {MODULES.find((m) => m.id === selectedNote.module_id)?.title}
+            {MODULES.find(
+              (m) => m.id === selectedNote.module_id
+            )?.title}
           </div>
 
           <h2>{selectedNote.title}</h2>
 
           {isOwner && (
             <div className="mag-notes-actions">
+
               <button
                 className="outline-button"
                 onClick={() => editNote(selectedNote)}
               >
-                <Edit3 size={14} /> Edit Note
+                <Edit3 size={14} />
+                Edit / Replace PDF
               </button>
 
               <button
@@ -441,57 +456,54 @@ export default function Notes({ profile, supabase }) {
                   ? 'Unpublish'
                   : 'Publish'}
               </button>
+
+              <button
+                className="outline-button"
+                disabled={saving}
+                onClick={() => deleteNote(selectedNote)}
+              >
+                <Trash2 size={14} />
+                Delete PDF
+              </button>
+
             </div>
           )}
 
-          {imagesLoading ? (
-            <div className="mag-notes-empty">
-              <Loader2 size={18} className="spinner" />
-              Loading images...
+          {pdfUrl ? (
+            <div className="mag-pdf-container">
+
+              <div className="mag-pdf-watermark" aria-hidden="true">
+                MAGNETRA ENGINEERING ACADEMY WORKSPACE
+              </div>
+
+              <iframe
+                className="mag-pdf-frame"
+                src={`${pdfUrl}#toolbar=0&navpanes=0&scrollbar=0`}
+                title={selectedNote.title}
+                onContextMenu={(e) => e.preventDefault()}
+              />
+
             </div>
           ) : (
-            loadedImages.length > 0 && (
-              <div className="mag-notes-images">
-                {loadedImages.map((image) => (
-                  <div
-                    className="mag-notes-image-wrap"
-                    key={image.id}
-                    onContextMenu={(e) => e.preventDefault()}
-                    onDragStart={(e) => e.preventDefault()}
-                  >
-                    <img
-                      src={image.url}
-                      alt="Study note illustration"
-                      loading="lazy"
-                      draggable="false"
-                    />
-                    <Watermark />
-                  </div>
-                ))}
-              </div>
-            )
+            <div className="mag-notes-empty">
+              <Loader2 size={20} className="spinner" />
+              Preparing PDF viewer...
+            </div>
           )}
 
-          <div
-            className="mag-notes-text"
-            onContextMenu={(e) => e.preventDefault()}
-            onCopy={(e) => e.preventDefault()}
-            onCut={(e) => e.preventDefault()}
-          >
-            <Watermark />
-            {selectedNote.detailed_text}
-          </div>
         </div>
       ) : (
         <>
           <div className="mag-notes-panel">
             <div className="mag-notes-field">
-              <label>Filter Notes by Module</label>
+              <label>Filter PDF Notes by Module</label>
+
               <select
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
               >
                 <option value="all">All Modules</option>
+
                 {MODULES.map((module) => (
                   <option key={module.id} value={module.id}>
                     {module.title}
@@ -502,62 +514,79 @@ export default function Notes({ profile, supabase }) {
           </div>
 
           <div className="mag-notes-list">
+
             {loading ? (
               <div className="mag-notes-empty">
-                Loading notes...
+                Loading PDF notes...
               </div>
             ) : visibleNotes.length === 0 ? (
               <div className="mag-notes-empty">
                 <FileText size={22} />
-                <p>No notes available in this module yet.</p>
+                <p>No PDF notes available in this module yet.</p>
               </div>
             ) : (
               visibleNotes.map((note) => (
                 <div className="mag-notes-card" key={note.id}>
+
                   <div className="module-tag">
-                    {MODULES.find((m) => m.id === note.module_id)?.title}
+                    {MODULES.find(
+                      (m) => m.id === note.module_id
+                    )?.title}
                   </div>
 
-                  <h3>{note.title}</h3>
-
-                  <p>
-                    {(note.detailed_text || '').slice(0, 130)}
-                    {note.detailed_text?.length > 130 ? '...' : ''}
-                  </p>
+                  <div className="mag-pdf-card-title">
+                    <FileText size={22} />
+                    <h3>{note.title}</h3>
+                  </div>
 
                   {isOwner && (
                     <div className="mag-notes-card-meta">
-                      <span>
-                        {note.status === 'published'
-                          ? 'PUBLISHED'
-                          : 'DRAFT'}
-                      </span>
+                      {note.status === 'published'
+                        ? 'PUBLISHED'
+                        : 'DRAFT'}
                     </div>
                   )}
 
                   <div className="mag-notes-actions">
+
                     <button
                       className="primary-button"
                       onClick={() => openNote(note)}
                     >
-                      <Eye size={14} /> Open Note
+                      <Eye size={14} />
+                      View PDF
                     </button>
 
                     {isOwner && (
-                      <button
-                        className="outline-button"
-                        onClick={() => editNote(note)}
-                      >
-                        <Edit3 size={14} /> Edit
-                      </button>
+                      <>
+                        <button
+                          className="outline-button"
+                          onClick={() => editNote(note)}
+                        >
+                          <Edit3 size={14} />
+                          Edit
+                        </button>
+
+                        <button
+                          className="outline-button"
+                          disabled={saving}
+                          onClick={() => deleteNote(note)}
+                        >
+                          <Trash2 size={14} />
+                          Delete
+                        </button>
+                      </>
                     )}
+
                   </div>
                 </div>
               ))
             )}
+
           </div>
         </>
       )}
+
     </div>
   );
 }
