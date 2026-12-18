@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity, ArrowLeft, ArrowRight, Award, BookOpen, Boxes,
@@ -1670,34 +1669,7 @@ function ArrowUpRightIcon() {
   return <ArrowRight size={16} />;
 }
 
-function function getTopicSections(topic) {
-  if (Array.isArray(topic.sections) && topic.sections.length > 0) {
-    return topic.sections
-      .filter((section) => section.title?.trim())
-      .filter((section) => {
-        const content = section.content;
-        return Array.isArray(content)
-          ? content.some((item) => String(item).trim())
-          : String(content || '').trim();
-      });
-  }
-
-  return [
-    { title: 'Definition', type: 'text', content: topic.definition },
-    { title: 'Necessity / Purpose', type: 'text', content: topic.purpose },
-    { title: 'Construction', type: 'text', content: topic.construction },
-    { title: 'Working Principle', type: 'list', content: topic.working },
-    { title: 'Formula', type: 'text', content: topic.formula },
-    { title: 'Applications', type: 'list', content: topic.applications },
-    { title: 'Advantages', type: 'list', content: topic.advantages },
-    { title: 'Disadvantages', type: 'list', content: topic.disadvantages }
-  ].filter((section) => {
-    const content = section.content;
-    return Array.isArray(content)
-      ? content.length > 0
-      : String(content || '').trim().length > 0;
-  });
-} InfoCard({ number, title, text }) {
+function InfoCard({ number, title, text }) {
   return (
     <div className="info-card animate-in">
       <div className="info-card-heading">
