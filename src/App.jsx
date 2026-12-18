@@ -1407,66 +1407,6 @@ export default function App() {
     );
   })}
 </div>
-                <ol className="working-steps">
-                  {currentTopic.working?.map((step, index) => (
-                    <li key={`${step}-${index}`}>
-                      <span>{String(index + 1).padStart(2, '0')}</span>
-                      {step}
-                    </li>
-                  ))}
-                </ol>
-              </div>
-
-              {currentTopic.formula && (
-                <div className="formula-card wide animate-in">
-                  <div className="eyebrow">KEY EQUATION</div>
-                  <div className="formula-value">{currentTopic.formula}</div>
-                  <p>
-                    Check the definition of every symbol and use consistent SI
-                    units before substituting values.
-                  </p>
-                </div>
-              )}
-
-              {currentTopic.applications?.length > 0 && (
-                <div className="info-card animate-in">
-                  <div className="info-card-heading">
-                    <span>05</span><h3>Applications</h3>
-                  </div>
-                  <ul className="clean-list">
-                    {currentTopic.applications.map((item, index) => (
-                      <li key={`${item}-${index}`}><Check size={14} />{item}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {currentTopic.advantages?.length > 0 && (
-                <div className="info-card animate-in">
-                  <div className="info-card-heading">
-                    <span>06</span><h3>Advantages</h3>
-                  </div>
-                  <ul className="clean-list">
-                    {currentTopic.advantages.map((item, index) => (
-                      <li key={`${item}-${index}`}><Check size={14} />{item}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {currentTopic.disadvantages?.length > 0 && (
-                <div className="info-card wide animate-in">
-                  <div className="info-card-heading">
-                    <span>07</span><h3>Limitations / precautions</h3>
-                  </div>
-                  <ul className="clean-list two-col">
-                    {currentTopic.disadvantages.map((item, index) => (
-                      <li key={`${item}-${index}`}><CircleHelp size={14} />{item}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
 
             <div className="topic-next-row animate-in">
               <div>
