@@ -38,6 +38,7 @@ const PASSWORD_RESET_REDIRECT =
 
 export default function App() {
   const [session, setSession] = useState(null);
+  const [editingTopic, setEditingTopic] = useState(false);
   const [profile, setProfile] = useState(null);
   const [ownerClaimed, setOwnerClaimed] = useState(false);
   const [busy, setBusy] = useState(false);
