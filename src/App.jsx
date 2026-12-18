@@ -719,12 +719,9 @@ export default function App() {
           </button>
 
           <button
+            className={page === 'transformerx' ? 'active' : ''}
             onClick={() => {
-              window.open(
-                'https://ravirajmahajan23-maker.github.io/transformerx/',
-                '_blank',
-                'noopener,noreferrer'
-              );
+              setPage('transformerx');
               setMobileNav(false);
             }}
           >
@@ -848,8 +845,10 @@ export default function App() {
             <span>MAGNETRA</span>
             <ChevronRight size={14} />
             <b>
-              {page === 'topic'
-                ? selectedTopic?.title
+              {page === 'transformerx'
+                ? 'TransformerX'
+                : page === 'topic'
+                  ? selectedTopic?.title
                 : page === 'learn'
                   ? 'Learning modules'
                   : page === 'exams'
@@ -1021,6 +1020,37 @@ export default function App() {
               </div>
             </section>
           </>
+        )}
+
+        {page === 'transformerx' && (
+          <section
+            className="page-content"
+            style={{ padding: '12px', maxWidth: 'none' }}
+          >
+            <div
+              style={{
+                width: '100%',
+                height: 'calc(100vh - 170px)',
+                minHeight: '600px',
+                overflow: 'hidden',
+                borderRadius: '14px',
+                background: '#ffffff',
+                border: '1px solid rgba(120, 180, 220, 0.2)'
+              }}
+            >
+              <iframe
+                src="https://ravirajmahajan23-maker.github.io/transformerx/"
+                title="TransformerX"
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  border: 'none',
+                  display: 'block'
+                }}
+                allowFullScreen
+              />
+            </div>
+          </section>
         )}
 
         {page === 'learn' && (
