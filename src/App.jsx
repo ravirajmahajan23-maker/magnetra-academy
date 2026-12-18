@@ -725,7 +725,7 @@ export default function App() {
               setMobileNav(false);
             }}
           >
-            <Calculator size={17} /> TransformerX
+           <Calculator size={17} /> Transformer Calculation
           </button>
 
           <button
