@@ -846,7 +846,7 @@ export default function App() {
             <ChevronRight size={14} />
             <b>
               {page === 'transformerx'
-                ? 'TransformerX'
+              ? 'Transformer Calculation'
                 : page === 'topic'
                   ? selectedTopic?.title
                 : page === 'learn'
