@@ -1255,7 +1255,30 @@ export default function App() {
             <button className="back-link animate-in" onClick={backFromTopic}>
               <ArrowLeft size={15} /> Back to {currentCategory?.title || 'modules'}
             </button>
+{profile.role === 'owner' && (
+  <button
+    type="button"
+    className="primary-button"
+    onClick={() => setEditingTopic((value) => !value)}
+    style={{ margin: '14px 0' }}
+  >
+    {editingTopic ? <X size={16} /> : <Save size={16} />}
+    {editingTopic ? 'Close editor' : 'Edit this topic'}
+  </button>
+)}
 
+{profile.role === 'owner' && editingTopic && (
+  <TopicEditor
+    module={currentCategory}
+    topic={currentTopic}
+    isOwner={profile.role === 'owner'}
+    onCancel={() => setEditingTopic(false)}
+    onSaved={async () => {
+      await refreshModules();
+      setEditingTopic(false);
+    }}
+  />
+)}
             <div className="topic-header animate-in">
               <div className="eyebrow">
                 {currentCategory?.title?.toUpperCase() || 'LEARNING TOPIC'}
