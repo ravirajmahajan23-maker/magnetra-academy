@@ -13,7 +13,7 @@ import PracticalExam from './components/PracticalExam.jsx';
 import Notes from './components/Notes.jsx';
 import ThreeHero from './components/ThreeHero.jsx';
 import ModuleManager from './components/ModuleManager.jsx';
-
+import TopicEditor from './components/TopicEditor.jsx';
 import { starterExam } from './data/course.js';
 import { isSupabaseConfigured, supabase } from './lib/supabase.js';
 import { loadLearningModules } from './lib/learningModules.js';
