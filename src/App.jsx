@@ -7,12 +7,16 @@ import {
   Sparkles, Users, X, LockKeyhole
 } from 'lucide-react';
 import { gsap } from 'gsap';
+
 import AuthScreen from './components/AuthScreen.jsx';
 import PracticalExam from './components/PracticalExam.jsx';
 import Notes from './components/Notes.jsx';
 import ThreeHero from './components/ThreeHero.jsx';
-import { courseCategories, starterExam } from './data/course.js';
+import ModuleManager from './components/ModuleManager.jsx';
+
+import { starterExam } from './data/course.js';
 import { isSupabaseConfigured, supabase } from './lib/supabase.js';
+import { loadLearningModules } from './lib/learningModules.js';
 
 const categoryIcons = {
   activity: Activity,
@@ -20,7 +24,13 @@ const categoryIcons = {
   layers: Layers3,
   sparkles: Sparkles,
   workflow: Cpu,
-  calculator: Calculator
+  calculator: Calculator,
+  BookOpen,
+  Activity,
+  Boxes,
+  Layers3,
+  Cpu,
+  Calculator
 };
 
 const PASSWORD_RESET_REDIRECT =
@@ -32,18 +42,26 @@ export default function App() {
   const [ownerClaimed, setOwnerClaimed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+
   const [page, setPage] = useState('home');
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [selectedTopic, setSelectedTopic] = useState(null);
+
+  const [modules, setModules] = useState([]);
+  const [modulesLoading, setModulesLoading] = useState(false);
+
   const [search, setSearch] = useState('');
   const [mobileNav, setMobileNav] = useState(false);
+
   const [students, setStudents] = useState([]);
   const [studentLoading, setStudentLoading] = useState(false);
+
   const [quizAnswers, setQuizAnswers] = useState({});
   const [quizSubmitted, setQuizSubmitted] = useState(false);
   const [quizSaving, setQuizSaving] = useState(false);
   const [quizResult, setQuizResult] = useState(null);
   const [savedScores, setSavedScores] = useState([]);
+
   const [globalNotice, setGlobalNotice] = useState('');
 
   const [passwordRecovery, setPasswordRecovery] = useState(false);
@@ -70,11 +88,13 @@ export default function App() {
       await supabase.auth.signOut();
       setSession(null);
       setProfile(null);
+
       setGlobalNotice(
         data && !data.is_active
           ? 'This account is currently inactive. Contact the site owner.'
           : 'Could not load your account profile. Check the database setup.'
       );
+
       return;
     }
 
@@ -91,6 +111,41 @@ export default function App() {
       setOwnerClaimed(data.claimed);
     }
   }, []);
+
+  const refreshModules = useCallback(async () => {
+    if (!profile) {
+      setModules([]);
+      return;
+    }
+
+    setModulesLoading(true);
+
+    try {
+      const result = await loadLearningModules({
+        isOwner: profile.role === 'owner'
+      });
+
+      if (result.error) {
+        setGlobalNotice(`Module loading error: ${result.error.message}`);
+        setModules([]);
+      } else {
+        setModules(result.data || []);
+      }
+    } catch (error) {
+      setGlobalNotice(error?.message || 'Could not load learning modules.');
+      setModules([]);
+    } finally {
+      setModulesLoading(false);
+    }
+  }, [profile]);
+
+  useEffect(() => {
+    if (profile) {
+      refreshModules();
+    } else {
+      setModules([]);
+    }
+  }, [profile, refreshModules]);
 
   useEffect(() => {
     let alive = true;
@@ -140,6 +195,7 @@ export default function App() {
         } else {
           setProfile(null);
           setStudents([]);
+          setModules([]);
         }
       }
     ) || { data: { subscription: null } };
@@ -149,6 +205,27 @@ export default function App() {
       listener?.subscription?.unsubscribe();
     };
   }, [fetchProfile, refreshOwnerStatus]);
+
+  useEffect(() => {
+    if (!profile) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        '.animate-in',
+        { y: 18, opacity: 0 },
+        {
+          y: 0,
+          opacity: 1,
+          duration: 0.55,
+          stagger: 0.055,
+          ease: 'power2.out',
+          clearProps: 'all'
+        }
+      );
+    });
+
+    return () => ctx.revert();
+  }, [page, selectedCategory, selectedTopic, profile]);
 
   const handlePasswordResetRequest = async ({ email }) => {
     if (!supabase) {
@@ -236,27 +313,6 @@ export default function App() {
     setProfile(null);
     setSession(null);
   };
-
-  useEffect(() => {
-    if (!profile) return;
-
-    const ctx = gsap.context(() => {
-      gsap.fromTo(
-        '.animate-in',
-        { y: 18, opacity: 0 },
-        {
-          y: 0,
-          opacity: 1,
-          duration: 0.55,
-          stagger: 0.055,
-          ease: 'power2.out',
-          clearProps: 'all'
-        }
-      );
-    });
-
-    return () => ctx.revert();
-  }, [page, selectedCategory, selectedTopic, profile]);
 
   const handleStudentRegister = async (payload) => {
     setBusy(true);
@@ -414,6 +470,7 @@ export default function App() {
     await supabase?.auth.signOut();
     setSelectedCategory(null);
     setSelectedTopic(null);
+    setModules([]);
     setPage('home');
   };
 
@@ -474,21 +531,34 @@ export default function App() {
   const filteredCategories = useMemo(() => {
     const query = search.trim().toLowerCase();
 
-    if (!query) return courseCategories;
+    if (!query) return modules;
 
-    return courseCategories.filter((category) =>
-      `${category.title} ${category.description} ${category.topics
+    return modules.filter((category) =>
+      `${category.title} ${category.description || ''} ${category.topics
         .map((topic) => topic.title)
         .join(' ')}`
         .toLowerCase()
         .includes(query)
     );
-  }, [search]);
+  }, [search, modules]);
+
+  const currentCategory =
+    modules.find((item) => item.id === selectedCategory?.id) ||
+    selectedCategory;
+
+  const currentTopic =
+    currentCategory?.topics?.find(
+      (item) => item.id && item.id === selectedTopic?.id
+    ) ||
+    currentCategory?.topics?.find(
+      (item) => item.title === selectedTopic?.title
+    ) ||
+    selectedTopic;
 
   const topicModelVariant =
-    selectedCategory?.id === 'theory'
+    currentCategory?.id === 'theory'
       ? 'theory'
-      : selectedCategory?.id === 'parts'
+      : currentCategory?.id === 'parts'
         ? 'construction'
         : 'overview';
 
@@ -725,7 +795,7 @@ export default function App() {
               setMobileNav(false);
             }}
           >
-           <Calculator size={17} /> Transformer Calculation
+            <Calculator size={17} /> Transformer Calculation
           </button>
 
           <button
@@ -773,6 +843,16 @@ export default function App() {
           {profile.role === 'owner' && (
             <>
               <div className="sidebar-label owner-label">OWNER CONTROL</div>
+
+              <button
+                className={page === 'modules' ? 'active' : ''}
+                onClick={() => {
+                  setPage('modules');
+                  setMobileNav(false);
+                }}
+              >
+                <Layers3 size={17} /> Module Manager
+              </button>
 
               <button
                 className={page === 'students' ? 'active' : ''}
@@ -846,22 +926,24 @@ export default function App() {
             <ChevronRight size={14} />
             <b>
               {page === 'transformerx'
-              ? 'Transformer Calculation'
+                ? 'Transformer Calculation'
                 : page === 'topic'
-                  ? selectedTopic?.title
-                : page === 'learn'
-                  ? 'Learning modules'
-                  : page === 'exams'
-                    ? 'Practice exam'
-                    : page === 'practical'
-                      ? 'Practical exam'
-                      : page === 'notes'
-                        ? 'Study notes'
-                        : page === 'students'
-                          ? 'Student accounts'
-                          : page === 'owner-info'
-                            ? 'Owner security'
-                            : 'Overview'}
+                  ? currentTopic?.title
+                  : page === 'learn'
+                    ? 'Learning modules'
+                    : page === 'exams'
+                      ? 'Practice exam'
+                      : page === 'practical'
+                        ? 'Practical exam'
+                        : page === 'notes'
+                          ? 'Study notes'
+                          : page === 'modules'
+                            ? 'Module Manager'
+                            : page === 'students'
+                              ? 'Student accounts'
+                              : page === 'owner-info'
+                                ? 'Owner security'
+                                : 'Overview'}
             </b>
           </div>
 
@@ -931,7 +1013,8 @@ export default function App() {
                 </p>
                 <button
                   className="primary-button"
-                  onClick={() => startCategory(courseCategories[0])}
+                  onClick={() => modules[0] && startCategory(modules[0])}
+                  disabled={!modules.length}
                 >
                   Start learning <ArrowRight size={16} />
                 </button>
@@ -956,7 +1039,7 @@ export default function App() {
               <div>
                 <div className="eyebrow">LEARNING PATH</div>
                 <h2>Explore the modules</h2>
-                <p>Six core areas to build your transformer knowledge.</p>
+                <p>Explore the published learning modules.</p>
               </div>
               <button
                 className="text-button"
@@ -969,37 +1052,45 @@ export default function App() {
               </button>
             </section>
 
-            <section className="category-grid">
-              {courseCategories.map((category) => {
-                const Icon = categoryIcons[category.icon] || BookOpen;
+            {modulesLoading ? (
+              <div className="empty-state">Loading learning modules...</div>
+            ) : modules.length === 0 ? (
+              <div className="empty-state">
+                No published learning modules are available yet.
+              </div>
+            ) : (
+              <section className="category-grid">
+                {modules.map((category) => {
+                  const Icon = categoryIcons[category.icon] || BookOpen;
 
-                return (
-                  <button
-                    className={`category-card ${category.color} animate-in`}
-                    key={category.id}
-                    onClick={() => startCategory(category)}
-                  >
-                    <div className="card-topline">
-                      <span className="card-icon"><Icon size={19} /></span>
-                      <span className="card-number">{category.number}</span>
-                    </div>
-                    <h3>{category.title}</h3>
-                    <p>{category.short}</p>
-                    <div className="card-foot">
-                      <span>{category.topics.length} learning topics</span>
-                      <span className="arrow-circle"><ArrowUpRightIcon /></span>
-                    </div>
-                  </button>
-                );
-              })}
-            </section>
+                  return (
+                    <button
+                      className={`category-card ${category.color || 'blue'} animate-in`}
+                      key={category.id}
+                      onClick={() => startCategory(category)}
+                    >
+                      <div className="card-topline">
+                        <span className="card-icon"><Icon size={19} /></span>
+                        <span className="card-number">{category.number}</span>
+                      </div>
+                      <h3>{category.title}</h3>
+                      <p>{category.short || category.description}</p>
+                      <div className="card-foot">
+                        <span>{category.topics.length} learning topics</span>
+                        <span className="arrow-circle"><ArrowUpRightIcon /></span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </section>
+            )}
 
             <section className="bottom-stat-row animate-in">
               <div className="stat-box">
                 <BookOpen size={18} />
                 <div>
                   <b>
-                    {courseCategories.reduce(
+                    {modules.reduce(
                       (total, category) => total + category.topics.length,
                       0
                     )}+
@@ -1040,7 +1131,7 @@ export default function App() {
             >
               <iframe
                 src="https://ravirajmahajan23-maker.github.io/transformerx/"
-             title="Transformer Calculation"
+                title="Transformer Calculation"
                 style={{
                   width: '100%',
                   height: '100%',
@@ -1064,7 +1155,9 @@ export default function App() {
               </p>
             </div>
 
-            {!selectedCategory ? (
+            {modulesLoading ? (
+              <div className="empty-state">Loading learning modules...</div>
+            ) : !currentCategory ? (
               <>
                 <div className="search-bar animate-in">
                   <Search size={17} />
@@ -1076,36 +1169,45 @@ export default function App() {
                   <span>{filteredCategories.length} MODULES</span>
                 </div>
 
-                <div className="category-grid learn-grid">
-                  {filteredCategories.map((category) => {
-                    const Icon = categoryIcons[category.icon] || BookOpen;
+                {filteredCategories.length === 0 ? (
+                  <div className="empty-state">
+                    No published modules match your search.
+                  </div>
+                ) : (
+                  <div className="category-grid learn-grid">
+                    {filteredCategories.map((category) => {
+                      const Icon = categoryIcons[category.icon] || BookOpen;
 
-                    return (
-                      <button
-                        className={`category-card ${category.color} animate-in`}
-                        key={category.id}
-                        onClick={() => startCategory(category)}
-                      >
-                        <div className="card-topline">
-                          <span className="card-icon"><Icon size={19} /></span>
-                          <span className="card-number">{category.number}</span>
-                        </div>
-                        <h3>{category.title}</h3>
-                        <p>{category.description}</p>
-                        <div className="card-foot">
-                          <span>{category.topics.length} topics</span>
-                          <span className="arrow-circle"><ArrowUpRightIcon /></span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+                      return (
+                        <button
+                          className={`category-card ${category.color || 'blue'} animate-in`}
+                          key={category.id}
+                          onClick={() => startCategory(category)}
+                        >
+                          <div className="card-topline">
+                            <span className="card-icon"><Icon size={19} /></span>
+                            <span className="card-number">{category.number}</span>
+                          </div>
+                          <h3>{category.title}</h3>
+                          <p>{category.description || category.short}</p>
+                          <div className="card-foot">
+                            <span>{category.topics.length} topics</span>
+                            <span className="arrow-circle"><ArrowUpRightIcon /></span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </>
             ) : (
               <>
                 <button
                   className="back-link animate-in"
-                  onClick={() => setSelectedCategory(null)}
+                  onClick={() => {
+                    setSelectedCategory(null);
+                    setSelectedTopic(null);
+                  }}
                 >
                   <ArrowLeft size={15} /> All learning modules
                 </button>
@@ -1113,22 +1215,22 @@ export default function App() {
                 <div className="module-banner animate-in">
                   <div>
                     <span className="module-tag">
-                      MODULE {selectedCategory.number}
+                      MODULE {currentCategory.number}
                     </span>
-                    <h2>{selectedCategory.title}</h2>
-                    <p>{selectedCategory.description}</p>
+                    <h2>{currentCategory.title}</h2>
+                    <p>{currentCategory.description || currentCategory.short}</p>
                   </div>
                   <div className="module-count">
-                    <b>{selectedCategory.topics.length}</b>
+                    <b>{currentCategory.topics.length}</b>
                     <span>TOPICS</span>
                   </div>
                 </div>
 
                 <div className="topic-list">
-                  {selectedCategory.topics.map((topic, index) => (
+                  {currentCategory.topics.map((topic, index) => (
                     <button
                       className="topic-row animate-in"
-                      key={topic.title}
+                      key={topic.id || topic.title}
                       onClick={() => openTopic(topic)}
                     >
                       <span className="topic-index">
@@ -1147,18 +1249,23 @@ export default function App() {
           </section>
         )}
 
-        {page === 'topic' && selectedTopic && (
+        {page === 'topic' && currentTopic && (
           <section className="page-content topic-page">
             <button className="back-link animate-in" onClick={backFromTopic}>
-              <ArrowLeft size={15} /> Back to {selectedCategory?.title || 'modules'}
+              <ArrowLeft size={15} /> Back to {currentCategory?.title || 'modules'}
             </button>
 
             <div className="topic-header animate-in">
               <div className="eyebrow">
-                {selectedCategory?.title?.toUpperCase() || 'LEARNING TOPIC'}
+                {currentCategory?.title?.toUpperCase() || 'LEARNING TOPIC'}
               </div>
-              <h1>{selectedTopic.title}</h1>
-              <p>{selectedTopic.definition}</p>
+              <h1>{currentTopic.title}</h1>
+              <p>{currentTopic.definition}</p>
+              {Number(currentTopic.points) > 0 && (
+                <span className="module-tag">
+                  {currentTopic.points} POINTS
+                </span>
+              )}
             </div>
 
             <div className="topic-model-panel animate-in">
@@ -1206,36 +1313,51 @@ export default function App() {
               </div>
             </div>
 
-            {selectedTopic.figure && (
+            {(currentTopic.figure || currentTopic.images?.length > 0) && (
               <section className="topic-figure-panel animate-in">
-                <div className="topic-figure-heading">
-                  <span className="module-tag">TECHNICAL DIAGRAM</span>
-                  <h3>{selectedTopic.figure.title}</h3>
-                  <p>{selectedTopic.figure.caption}</p>
-                </div>
+                {currentTopic.figure && (
+                  <>
+                    <div className="topic-figure-heading">
+                      <span className="module-tag">TECHNICAL DIAGRAM</span>
+                      <h3>{currentTopic.figure.title}</h3>
+                      <p>{currentTopic.figure.caption}</p>
+                    </div>
+                    <div className="topic-figure-image">
+                      <img
+                        src={currentTopic.figure.src}
+                        alt={currentTopic.figure.title || currentTopic.title}
+                        loading="lazy"
+                      />
+                    </div>
+                  </>
+                )}
 
-                <div className="topic-figure-image">
-                  <img
-                    src={selectedTopic.figure.src}
-                    alt={selectedTopic.figure.title}
-                    loading="lazy"
-                  />
-                </div>
+                {currentTopic.images?.map((image, index) => (
+                  <div className="topic-figure-image" key={`${image.src}-${index}`}>
+                    {image.title && <h3>{image.title}</h3>}
+                    <img
+                      src={image.src}
+                      alt={image.title || currentTopic.title}
+                      loading="lazy"
+                    />
+                    {image.caption && <p>{image.caption}</p>}
+                  </div>
+                ))}
               </section>
             )}
 
             <div className="topic-content-grid">
-              <InfoCard number="01" title="Definition" text={selectedTopic.definition} />
-              <InfoCard number="02" title="Necessity / purpose" text={selectedTopic.purpose} />
-              <InfoCard number="03" title="Construction" text={selectedTopic.construction} />
+              <InfoCard number="01" title="Definition" text={currentTopic.definition} />
+              <InfoCard number="02" title="Necessity / purpose" text={currentTopic.purpose} />
+              <InfoCard number="03" title="Construction" text={currentTopic.construction} />
 
               <div className="info-card wide animate-in">
                 <div className="info-card-heading">
                   <span>04</span><h3>Working — step by step</h3>
                 </div>
                 <ol className="working-steps">
-                  {selectedTopic.working?.map((step, index) => (
-                    <li key={step}>
+                  {currentTopic.working?.map((step, index) => (
+                    <li key={`${step}-${index}`}>
                       <span>{String(index + 1).padStart(2, '0')}</span>
                       {step}
                     </li>
@@ -1243,10 +1365,10 @@ export default function App() {
                 </ol>
               </div>
 
-              {selectedTopic.formula && (
+              {currentTopic.formula && (
                 <div className="formula-card wide animate-in">
                   <div className="eyebrow">KEY EQUATION</div>
-                  <div className="formula-value">{selectedTopic.formula}</div>
+                  <div className="formula-value">{currentTopic.formula}</div>
                   <p>
                     Check the definition of every symbol and use consistent SI
                     units before substituting values.
@@ -1254,40 +1376,40 @@ export default function App() {
                 </div>
               )}
 
-              {selectedTopic.applications?.length > 0 && (
+              {currentTopic.applications?.length > 0 && (
                 <div className="info-card animate-in">
                   <div className="info-card-heading">
                     <span>05</span><h3>Applications</h3>
                   </div>
                   <ul className="clean-list">
-                    {selectedTopic.applications.map((item) => (
-                      <li key={item}><Check size={14} />{item}</li>
+                    {currentTopic.applications.map((item, index) => (
+                      <li key={`${item}-${index}`}><Check size={14} />{item}</li>
                     ))}
                   </ul>
                 </div>
               )}
 
-              {selectedTopic.advantages?.length > 0 && (
+              {currentTopic.advantages?.length > 0 && (
                 <div className="info-card animate-in">
                   <div className="info-card-heading">
                     <span>06</span><h3>Advantages</h3>
                   </div>
                   <ul className="clean-list">
-                    {selectedTopic.advantages.map((item) => (
-                      <li key={item}><Check size={14} />{item}</li>
+                    {currentTopic.advantages.map((item, index) => (
+                      <li key={`${item}-${index}`}><Check size={14} />{item}</li>
                     ))}
                   </ul>
                 </div>
               )}
 
-              {selectedTopic.disadvantages?.length > 0 && (
+              {currentTopic.disadvantages?.length > 0 && (
                 <div className="info-card wide animate-in">
                   <div className="info-card-heading">
                     <span>07</span><h3>Limitations / precautions</h3>
                   </div>
                   <ul className="clean-list two-col">
-                    {selectedTopic.disadvantages.map((item) => (
-                      <li key={item}><CircleHelp size={14} />{item}</li>
+                    {currentTopic.disadvantages.map((item, index) => (
+                      <li key={`${item}-${index}`}><CircleHelp size={14} />{item}</li>
                     ))}
                   </ul>
                 </div>
@@ -1302,19 +1424,37 @@ export default function App() {
               <button
                 className="primary-button"
                 onClick={() => {
-                  const index = selectedCategory.topics.findIndex(
-                    (topic) => topic.title === selectedTopic.title
+                  const index = currentCategory.topics.findIndex(
+                    (topic) =>
+                      (topic.id && topic.id === currentTopic.id) ||
+                      topic.title === currentTopic.title
                   );
-                  openTopic(
-                    selectedCategory.topics[
-                      (index + 1) % selectedCategory.topics.length
-                    ]
-                  );
+
+                  if (index >= 0 && currentCategory.topics.length > 0) {
+                    openTopic(
+                      currentCategory.topics[
+                        (index + 1) % currentCategory.topics.length
+                      ]
+                    );
+                  }
                 }}
               >
                 Next topic <ArrowRight size={16} />
               </button>
             </div>
+          </section>
+        )}
+
+        {page === 'modules' && profile.role === 'owner' && (
+          <section className="page-content">
+            {modulesLoading ? (
+              <div className="empty-state">Loading learning modules...</div>
+            ) : (
+              <ModuleManager
+                modules={modules}
+                onRefresh={refreshModules}
+              />
+            )}
           </section>
         )}
 
@@ -1342,7 +1482,6 @@ export default function App() {
           />
         )}
 
-        {/* NOTES PAGE */}
         {page === 'notes' && (
           <Notes
             profile={profile}
