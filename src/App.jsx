@@ -1369,15 +1369,44 @@ export default function App() {
               </section>
             )}
 
-            <div className="topic-content-grid">
-              <InfoCard number="01" title="Definition" text={currentTopic.definition} />
-              <InfoCard number="02" title="Necessity / purpose" text={currentTopic.purpose} />
-              <InfoCard number="03" title="Construction" text={currentTopic.construction} />
+           <div className="topic-content-grid">
+  {getTopicSections(currentTopic).map((section, index) => {
+    const content = section.content;
+    const isList =
+      section.type === 'list' || Array.isArray(content);
 
-              <div className="info-card wide animate-in">
-                <div className="info-card-heading">
-                  <span>04</span><h3>Working — step by step</h3>
-                </div>
+    return (
+      <div
+        className={`info-card animate-in ${
+          isList && Array.isArray(content) && content.length > 4
+            ? 'wide'
+            : ''
+        }`}
+        key={section.id || `${section.title}-${index}`}
+      >
+        <div className="info-card-heading">
+          <span>{String(index + 1).padStart(2, '0')}</span>
+          <h3>{section.title}</h3>
+        </div>
+
+        {isList ? (
+          <ul className="clean-list">
+            {(Array.isArray(content) ? content : [content])
+              .filter((item) => String(item).trim())
+              .map((item, itemIndex) => (
+                <li key={itemIndex}>
+                  <Check size={14} />
+                  {item}
+                </li>
+              ))}
+          </ul>
+        ) : (
+          <p>{content}</p>
+        )}
+      </div>
+    );
+  })}
+</div>
                 <ol className="working-steps">
                   {currentTopic.working?.map((step, index) => (
                     <li key={`${step}-${index}`}>
