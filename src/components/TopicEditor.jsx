@@ -1,7 +1,10 @@
 
-import { useEffect, useState } from 'react';
-import { Save, X, Plus, Trash2, ImagePlus } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Save, X, Plus, Trash2, ImagePlus, Upload } from 'lucide-react';
 import { saveLearningModule } from '../lib/learningModules.js';
+import { supabase } from '../lib/supabase.js';
+
+const IMAGE_BUCKET = 'magnetra-topic-images';
 
 const fieldStyle = {
   width: '100%',
@@ -74,6 +77,52 @@ function ListField({ label, items, onChange }) {
   );
 }
 
+function ImagePicker({ value, onFileSelected, uploading }) {
+  const inputRef = useRef(null);
+
+  return (
+    <div style={{ marginBottom: 18 }}>
+      <span style={labelStyle}>Select image file</span>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        style={{ display: 'none' }}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) onFileSelected(file);
+          event.target.value = '';
+        }}
+      />
+      <button
+        type="button"
+        disabled={uploading}
+        onClick={() => inputRef.current?.click()}
+        style={{
+          width: '100%', minHeight: 90, border: '1px dashed #36a9c2',
+          borderRadius: 10, background: 'rgba(54,200,226,0.06)',
+          color: '#54d8eb', display: 'flex', flexDirection: 'column',
+          alignItems: 'center', justifyContent: 'center', gap: 8,
+          cursor: uploading ? 'wait' : 'pointer', font: 'inherit'
+        }}
+      >
+        {uploading ? <Upload size={23} /> : <ImagePlus size={25} />}
+        <b>{uploading ? 'Uploading image...' : 'Choose Image'}</b>
+        <small style={{ color: '#91a8bd' }}>PNG, JPG, WEBP or GIF · Maximum 10 MB</small>
+      </button>
+      {value && (
+        <div style={{ marginTop: 12, padding: 10, border: '1px solid #294158', borderRadius: 10 }}>
+          <img src={value} alt="Selected image preview" style={{
+            display: 'block', width: '100%', maxHeight: 260, objectFit: 'contain',
+            borderRadius: 7, background: '#071321'
+          }} />
+          <p style={{ color: '#69dfad', fontSize: 12, marginBottom: 0 }}>Image uploaded. Save the topic to publish it.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function TopicEditor({
   module,
   topic,
@@ -83,6 +132,7 @@ export default function TopicEditor({
 }) {
   const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [uploadingCount, setUploadingCount] = useState(0);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -143,8 +193,47 @@ export default function TopicEditor({
     }));
   };
 
+  const uploadImage = async (file, onUploaded) => {
+    if (!file.type.startsWith('image/')) {
+      setError('Please select a valid image file.');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setError('Image must be smaller than 10 MB.');
+      return;
+    }
+
+    setError('');
+    setSuccess('');
+    setUploadingCount((count) => count + 1);
+
+    try {
+      const safeName = file.name.toLowerCase().replace(/[^a-z0-9.-]/g, '-');
+      const safePart = (value) => String(value || 'item').toLowerCase().replace(/[^a-z0-9-]/g, '-');
+      const path = `topics/${safePart(module.id || module.title)}/${safePart(topic.id || topic.title)}/${Date.now()}-${safeName}`;
+      const { error: uploadError } = await supabase.storage
+        .from(IMAGE_BUCKET)
+        .upload(path, file, { cacheControl: '3600', upsert: false, contentType: file.type });
+      if (uploadError) throw uploadError;
+
+      const { data } = supabase.storage.from(IMAGE_BUCKET).getPublicUrl(path);
+      if (!data?.publicUrl) throw new Error('Could not create the image URL.');
+      onUploaded(data.publicUrl);
+      setSuccess('Image uploaded. Now save the topic changes.');
+    } catch (err) {
+      setError(err?.message || 'Image upload failed.');
+    } finally {
+      setUploadingCount((count) => Math.max(0, count - 1));
+    }
+  };
+
   const handleSave = async () => {
     if (!isOwner) return;
+
+    if (uploadingCount > 0) {
+      setError('Please wait until image upload finishes.');
+      return;
+    }
 
     if (!draft.title.trim()) {
       setError('Topic title is required.');
@@ -295,11 +384,10 @@ export default function TopicEditor({
             value={draft.figure?.title}
             onChange={(v) => updateFigure('title', v)}
           />
-          <TextField
-            label="Diagram image path or URL"
+          <ImagePicker
             value={draft.figure?.src}
-            onChange={(v) => updateFigure('src', v)}
-            hint="Example: images/transformer-construction.webp"
+            uploading={uploadingCount > 0}
+            onFileSelected={(file) => uploadImage(file, (url) => updateFigure('src', url))}
           />
           <TextField
             label="Diagram caption"
@@ -378,11 +466,10 @@ export default function TopicEditor({
                 value={image.title}
                 onChange={(v) => updateImage(index, 'title', v)}
               />
-              <TextField
-                label="Image path or URL"
+              <ImagePicker
                 value={image.src}
-                onChange={(v) => updateImage(index, 'src', v)}
-                hint="Example: images/core-assembly.webp"
+                uploading={uploadingCount > 0}
+                onFileSelected={(file) => uploadImage(file, (url) => updateImage(index, 'src', url))}
               />
               <TextField
                 label="Image caption"
@@ -426,7 +513,7 @@ export default function TopicEditor({
           <button
             type="button"
             onClick={handleSave}
-            disabled={saving}
+            disabled={saving || uploadingCount > 0}
             style={{
               border: 0,
               borderRadius: 9,
@@ -437,12 +524,12 @@ export default function TopicEditor({
               display: 'flex',
               alignItems: 'center',
               gap: 9,
-              cursor: saving ? 'wait' : 'pointer',
-              opacity: saving ? 0.65 : 1
+              cursor: saving || uploadingCount > 0 ? 'wait' : 'pointer',
+              opacity: saving || uploadingCount > 0 ? 0.65 : 1
             }}
           >
             <Save size={16} />
-            {saving ? 'Saving...' : 'Save topic changes'}
+            {uploadingCount > 0 ? 'Uploading image...' : saving ? 'Saving...' : 'Save topic changes'}
           </button>
         </div>
       </div>
