@@ -1339,7 +1339,7 @@ export default function App() {
            {(currentTopic.figure?.src?.trim() ||
   currentTopic.images?.some((image) => image.src?.trim())) && (
               <section className="topic-figure-panel animate-in">
-                {currentTopic.figure && (
+              {currentTopic.figure?.src?.trim() && (
                   <>
                     <div className="topic-figure-heading">
                       <span className="module-tag">TECHNICAL DIAGRAM</span>
