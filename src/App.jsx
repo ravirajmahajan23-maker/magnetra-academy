@@ -1336,7 +1336,8 @@ export default function App() {
               </div>
             </div>
 
-            {(currentTopic.figure || currentTopic.images?.length > 0) && (
+           {(currentTopic.figure?.src?.trim() ||
+  currentTopic.images?.some((image) => image.src?.trim())) && (
               <section className="topic-figure-panel animate-in">
                 {currentTopic.figure && (
                   <>
