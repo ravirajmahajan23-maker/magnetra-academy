@@ -1356,7 +1356,9 @@ export default function App() {
                   </>
                 )}
 
-                {currentTopic.images?.map((image, index) => (
+{currentTopic.images
+  ?.filter((image) => image.src?.trim())
+  .map((image, index) => (
                   <div className="topic-figure-image" key={`${image.src}-${index}`}>
                     {image.title && <h3>{image.title}</h3>}
                     <img
