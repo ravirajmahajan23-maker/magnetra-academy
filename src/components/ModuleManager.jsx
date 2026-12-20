@@ -1,8 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Plus, Trash2, Save, Edit3, ChevronDown, ChevronUp,
-  ImagePlus, Eye, EyeOff, X, ArrowUp, ArrowDown,
-  Upload, Image as ImageIcon
+  ImagePlus, Eye, EyeOff, X, ArrowUp, ArrowDown, Upload, Loader2
 } from 'lucide-react';
 import {
   saveLearningModule,
@@ -12,43 +11,12 @@ import { supabase } from '../lib/supabase.js';
 
 const IMAGE_BUCKET = 'magnetra-topic-images';
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
-const MODULE_DRAFT_KEY = 'magnetra_module_manager_draft_v1';
-
-// Restore a previously saved draft from this browser.
-function getSavedModuleDraft() {
-  try {
-    const saved = window.localStorage.getItem(MODULE_DRAFT_KEY);
-
-    if (!saved) return null;
-
-    const parsed = JSON.parse(saved);
-
-    if (
-      parsed &&
-      parsed.editing &&
-      typeof parsed.editing === 'object' &&
-      Array.isArray(parsed.editing.topics)
-    ) {
-      return parsed;
-    }
-
-    if (
-      parsed &&
-      typeof parsed === 'object' &&
-      Array.isArray(parsed.topics)
-    ) {
-      return {
-        editing: parsed,
-        expandedTopic: 0
-      };
-    }
-
-    return null;
-  } catch (error) {
-    console.error('Could not restore module draft:', error);
-    return null;
-  }
-}
+const ALLOWED_IMAGE_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif'
+]);
 
 const defaultSections = [
   { id: 'definition', title: 'Definition', type: 'text', content: '' },
@@ -58,7 +26,7 @@ const defaultSections = [
   { id: 'formula', title: 'Formula', type: 'text', content: '' },
   { id: 'applications', title: 'Applications', type: 'list', content: [] },
   { id: 'advantages', title: 'Advantages', type: 'list', content: [] },
-  { id: 'disadvantages', title: 'Disadvantages', type: 'list', content: [] },
+  { id: 'disadvantages', title: 'Disadvantages', type: 'list', content: [] }
 ];
 
 const emptyTopic = () => ({
@@ -74,7 +42,7 @@ const emptyTopic = () => ({
   disadvantages: [],
   points: 0,
   images: [],
-  sections: defaultSections.map(section => ({
+  sections: defaultSections.map((section) => ({
     ...section,
     content: Array.isArray(section.content) ? [] : ''
   }))
@@ -98,9 +66,8 @@ function makeSections(topic) {
     return topic.sections;
   }
 
-  return defaultSections.map(section => {
+  return defaultSections.map((section) => {
     const value = topic[section.id];
-
     return {
       ...section,
       content: value ?? (section.type === 'list' ? [] : '')
@@ -111,7 +78,7 @@ function makeSections(topic) {
 function syncSections(topic) {
   const updated = { ...topic };
 
-  (topic.sections || []).forEach(section => {
+  (topic.sections || []).forEach((section) => {
     if (section.id && section.id !== 'custom') {
       updated[section.id] = section.content;
     }
@@ -120,126 +87,149 @@ function syncSections(topic) {
   return updated;
 }
 
+function safeStoragePart(value) {
+  const cleaned = String(value || 'item')
+    .normalize('NFKD')
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 70);
+
+  return cleaned || 'item';
+}
+
+function getUniqueUploadId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function getFileExtension(file) {
+  const fromName = file.name?.match(/\.([a-z0-9]{2,5})$/i)?.[1]?.toLowerCase();
+  if (fromName) return fromName;
+
+  const mimeExtensions = {
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+    'image/webp': 'webp',
+    'image/gif': 'gif'
+  };
+
+  return mimeExtensions[file.type] || 'img';
+}
+
+// The module editor draft is stored locally so it survives page changes and refreshes.
+const MODULE_DRAFT_KEY = 'magnetra_module_manager_draft_v1';
+
+function getSavedModuleDraft() {
+  if (typeof window === 'undefined') return null;
+
+  try {
+    const raw = window.localStorage.getItem(MODULE_DRAFT_KEY);
+    if (!raw) return null;
+
+    const parsed = JSON.parse(raw);
+    const savedModule =
+      parsed?.editing && typeof parsed.editing === 'object'
+        ? parsed.editing
+        : parsed?.module && typeof parsed.module === 'object'
+          ? parsed.module
+          : Array.isArray(parsed?.topics)
+            ? parsed
+            : null;
+
+    if (!savedModule || !Array.isArray(savedModule.topics)) return null;
+
+    return {
+      editing: {
+        ...savedModule,
+        topics: savedModule.topics
+          .filter((topic) => topic && typeof topic === 'object')
+          .map((topic) => ({
+            ...topic,
+            images: Array.isArray(topic.images)
+              ? topic.images.filter((image) => image && typeof image === 'object')
+              : [],
+            sections: Array.isArray(topic.sections) ? topic.sections : makeSections(topic)
+          }))
+      },
+      expandedTopic: Number.isInteger(parsed?.expandedTopic)
+        ? parsed.expandedTopic
+        : 0
+    };
+  } catch (error) {
+    console.warn('Could not restore the saved Module Manager draft:', error);
+    return null;
+  }
+}
+
 export default function ModuleManager({ modules = [], onRefresh }) {
-  // Restore the saved draft when the editor mounts.
   const [initialDraft] = useState(() => getSavedModuleDraft());
-
-  const [editingState, setEditingState] = useState(
-    () => initialDraft?.editing ?? null
-  );
-
-  const [expandedTopicState, setExpandedTopicState] = useState(
-    () => initialDraft?.expandedTopic ?? 0
-  );
-
-  // Refs always hold the latest values, including before React renders again.
-  const editingRef = useRef(initialDraft?.editing ?? null);
-
-  const expandedTopicRef = useRef(
-    initialDraft?.expandedTopic ?? 0
-  );
-
+  const [editing, setEditing] = useState(() => initialDraft?.editing ?? null);
+  const [expandedTopic, setExpandedTopic] = useState(() => initialDraft?.expandedTopic ?? 0);
   const [busy, setBusy] = useState(false);
-  const [uploadingImage, setUploadingImage] = useState('');
-
-  const [notice, setNotice] = useState(
-    () => initialDraft?.editing
-      ? 'Previous unfinished draft restored automatically.'
-      : ''
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [draftStatus, setDraftStatus] = useState(() =>
+    initialDraft ? 'Restored an unfinished module draft from this browser.' : ''
   );
 
-  // Save the current draft directly to browser storage.
-  const persistDraft = (nextEditing, nextExpandedTopic) => {
-    try {
-      if (nextEditing) {
-        const draft = {
-          editing: nextEditing,
-          expandedTopic: nextExpandedTopic,
-          savedAt: new Date().toISOString()
-        };
+  // Persist every editor change immediately after React applies the state update.
+  // This includes text fields, section content, topic order, and uploaded image URLs.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
 
-        const serializedDraft = JSON.stringify(draft);
-
-        window.localStorage.setItem(
-          MODULE_DRAFT_KEY,
-          serializedDraft
-        );
-
-        // Verify that the browser actually stored the draft.
-        const storedDraft = window.localStorage.getItem(
-          MODULE_DRAFT_KEY
-        );
-
-        if (storedDraft !== serializedDraft) {
-          throw new Error('Draft verification failed.');
-        }
-      } else {
+    if (!editing) {
+      try {
         window.localStorage.removeItem(MODULE_DRAFT_KEY);
+        setDraftStatus('');
+      } catch (error) {
+        setDraftStatus(`Could not clear the saved draft: ${error?.message || 'Browser storage is unavailable.'}`);
+      }
+      return;
+    }
+
+    try {
+      const draft = JSON.stringify({
+        version: 1,
+        editing,
+        expandedTopic,
+        savedAt: new Date().toISOString()
+      });
+
+      window.localStorage.setItem(MODULE_DRAFT_KEY, draft);
+
+      // Verify the browser accepted the write instead of silently losing the draft.
+      if (window.localStorage.getItem(MODULE_DRAFT_KEY) !== draft) {
+        throw new Error('The browser did not confirm the saved draft.');
       }
 
-      return true;
+      setDraftStatus('Draft automatically saved in this browser.');
     } catch (error) {
-      console.error('Could not save module draft:', error);
-
-      setNotice(
-        'WARNING: Draft could not be saved in browser storage. Please save your module to Supabase.'
-      );
-
-      return false;
+      setDraftStatus(`Draft auto-save failed: ${error?.message || 'Browser storage is unavailable.'}`);
     }
-  };
+  }, [editing, expandedTopic]);
 
-  // Custom editing setter:
-  // updates the ref, React state and browser storage immediately.
-  const setEditing = value => {
-    const nextEditing =
-      typeof value === 'function'
-        ? value(editingRef.current)
-        : value;
-
-    editingRef.current = nextEditing;
-
-    setEditingState(nextEditing);
-
-    persistDraft(
-      nextEditing,
-      expandedTopicRef.current
-    );
-  };
-
-  // Custom expanded-topic setter:
-  // also preserves the latest editing data in browser storage.
-  const setExpandedTopic = value => {
-    const nextExpandedTopic =
-      typeof value === 'function'
-        ? value(expandedTopicRef.current)
-        : value;
-
-    expandedTopicRef.current = nextExpandedTopic;
-
-    setExpandedTopicState(nextExpandedTopic);
-
-    if (editingRef.current) {
-      persistDraft(
-        editingRef.current,
-        nextExpandedTopic
-      );
+  const closeEditor = () => {
+    try {
+      window.localStorage.removeItem(MODULE_DRAFT_KEY);
+    } catch (error) {
+      console.warn('Could not remove the saved Module Manager draft:', error);
     }
-  };
 
-  // Current values used by the editor UI.
-  const editing = editingState;
-  const expandedTopic = expandedTopicState;
+    setEditing(null);
+    setExpandedTopic(0);
+    setDraftStatus('');
+  };
 
   const updateModule = (key, value) => {
-    setEditing(current => ({
-      ...current,
-      [key]: value
-    }));
+    setEditing((current) => ({ ...current, [key]: value }));
   };
 
   const updateTopic = (index, key, value) => {
-    setEditing(current => ({
+    setEditing((current) => ({
       ...current,
       topics: current.topics.map((topic, i) =>
         i === index ? { ...topic, [key]: value } : topic
@@ -250,19 +240,16 @@ export default function ModuleManager({ modules = [], onRefresh }) {
   const updateSection = (topicIndex, sectionIndex, key, value) => {
     const topic = editing.topics[topicIndex];
     const sections = [...(topic.sections || makeSections(topic))];
-
     sections[sectionIndex] = {
       ...sections[sectionIndex],
       [key]: value
     };
-
     updateTopic(topicIndex, 'sections', sections);
   };
 
-  const addSection = index => {
+  const addSection = (index) => {
     const topic = editing.topics[index];
     const sections = [...(topic.sections || makeSections(topic))];
-
     sections.push({
       id: `custom-${Date.now()}`,
       title: 'New Section',
@@ -278,9 +265,7 @@ export default function ModuleManager({ modules = [], onRefresh }) {
 
     const topic = editing.topics[topicIndex];
     const sections = [...(topic.sections || makeSections(topic))];
-
     sections.splice(sectionIndex, 1);
-
     updateTopic(topicIndex, 'sections', sections);
   };
 
@@ -301,102 +286,93 @@ export default function ModuleManager({ modules = [], onRefresh }) {
     updateTopic(
       index,
       key,
-      value.split('\n').map(item => item.trim()).filter(Boolean)
+      value.split('\n').map((item) => item.trim()).filter(Boolean)
     );
   };
 
   const addTopic = () => {
-    const newTopicIndex = editing.topics.length;
-
-    setEditing(current => ({
+    setEditing((current) => ({
       ...current,
       topics: [...current.topics, emptyTopic()]
     }));
-
-    setExpandedTopic(newTopicIndex);
+    setExpandedTopic(editing.topics.length);
   };
 
-  const removeTopic = index => {
+  const removeTopic = (index) => {
     if (!window.confirm('Delete this topic?')) return;
-
-    setEditing(current => ({
+    setEditing((current) => ({
       ...current,
       topics: current.topics.filter((_, i) => i !== index)
     }));
-
-    setExpandedTopic(current => {
-      if (current === index) return Math.max(0, index - 1);
+    setExpandedTopic((current) => {
+      if (current === index) return -1;
       if (current > index) return current - 1;
       return current;
     });
   };
 
-  const addImage = index => {
+  const addImage = (index) => {
     const topic = editing.topics[index];
-
     updateTopic(index, 'images', [
-      ...(topic.images || []),
+      ...(Array.isArray(topic.images) ? topic.images : []),
       { src: '', caption: '', title: '' }
     ]);
   };
 
   const updateImage = (topicIndex, imageIndex, key, value) => {
-    setEditing(current => {
-      const topics = [...current.topics];
-      const topic = topics[topicIndex];
-      const images = [...(topic.images || [])];
+    const images = [...(editing.topics[topicIndex].images || [])];
+    images[imageIndex] = { ...images[imageIndex], [key]: value };
+    updateTopic(topicIndex, 'images', images);
+  };
 
-      images[imageIndex] = {
-        ...images[imageIndex],
-        [key]: value
-      };
-
-      topics[topicIndex] = {
-        ...topic,
-        images
-      };
-
-      return {
-        ...current,
-        topics
-      };
-    });
+  const removeImage = (topicIndex, imageIndex) => {
+    const images = [...(editing.topics[topicIndex].images || [])];
+    images.splice(imageIndex, 1);
+    updateTopic(topicIndex, 'images', images);
   };
 
   const uploadTopicImage = async (topicIndex, imageIndex, file) => {
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
-      setNotice('Please select a valid image file.');
+    if (uploadingImage || busy) {
+      setNotice('Please wait for the current operation to finish.');
       return;
     }
 
-    if (file.size > MAX_IMAGE_SIZE) {
-      setNotice('Image size must be 10 MB or less.');
+    if (!supabase) {
+      setNotice('Image upload is unavailable because Supabase is not configured.');
       return;
     }
 
-    const uploadKey = `${topicIndex}-${imageIndex}`;
+    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
+      setNotice('Choose a PNG, JPG, WEBP or GIF image.');
+      return;
+    }
 
-    setUploadingImage(uploadKey);
-    setNotice('');
+    if (file.size <= 0 || file.size > MAX_IMAGE_SIZE) {
+      setNotice('The image must be smaller than 10 MB.');
+      return;
+    }
+
+    const topic = editing?.topics?.[topicIndex];
+    if (!topic || !topic.images?.[imageIndex]) {
+      setNotice('This image field is no longer available. Please try again.');
+      return;
+    }
+
+    const modulePart = safeStoragePart(editing.id || editing.title);
+    const topicPart = safeStoragePart(topic.id || topic.title);
+    const filePart = safeStoragePart(file.name.replace(/\.[^.]+$/, ''));
+    const extension = getFileExtension(file);
+    const storagePath = `topics/${modulePart}/${topicPart}/${getUniqueUploadId()}-${filePart}.${extension}`;
+
+    setUploadingImage(true);
+    setNotice('Uploading image...');
 
     try {
-      const extension = file.name.includes('.')
-        ? file.name.split('.').pop().toLowerCase().replace(/[^a-z0-9]/g, '')
-        : 'webp';
-
-      const safeExtension = extension || 'webp';
-
-      const uniqueName = `topic-${Date.now()}-${Math.random()
-        .toString(36)
-        .slice(2)}.${safeExtension}`;
-
-      const filePath = `topic-images/${uniqueName}`;
-
       const { error: uploadError } = await supabase.storage
         .from(IMAGE_BUCKET)
-        .upload(filePath, file, {
+        .upload(storagePath, file, {
           cacheControl: '3600',
           upsert: false,
           contentType: file.type
@@ -404,47 +380,32 @@ export default function ModuleManager({ modules = [], onRefresh }) {
 
       if (uploadError) throw uploadError;
 
-      const { data } = supabase.storage
+      const { data: publicUrlData } = supabase.storage
         .from(IMAGE_BUCKET)
-        .getPublicUrl(filePath);
+        .getPublicUrl(storagePath);
 
-      if (!data?.publicUrl) {
-        throw new Error('Could not get the uploaded image URL.');
+      const publicUrl = publicUrlData?.publicUrl;
+      if (!publicUrl) {
+        throw new Error('The image uploaded, but its public URL could not be created.');
       }
 
-      updateImage(
-        topicIndex,
-        imageIndex,
-        'src',
-        data.publicUrl
-      );
-
-      setNotice(
-        'Image uploaded successfully. Save the module to keep the change.'
-      );
+      updateImage(topicIndex, imageIndex, 'src', publicUrl);
+      setNotice('Image uploaded. Click Save Module to save the image in this lesson.');
     } catch (error) {
-      setNotice(error.message || 'Image upload failed. Please try again.');
+      setNotice(error?.message || 'Image upload failed. Please try again.');
     } finally {
-      setUploadingImage('');
+      setUploadingImage(false);
     }
   };
 
-  const removeImage = (topicIndex, imageIndex) => {
-    const images = [...(editing.topics[topicIndex].images || [])];
-
-    images.splice(imageIndex, 1);
-
-    updateTopic(topicIndex, 'images', images);
-  };
-
   const save = async () => {
-    if (!(editing.title || '').trim()) {
+    if (!editing.title.trim()) {
       setNotice('Enter a module title.');
       return;
     }
 
     if (uploadingImage) {
-      setNotice('Please wait until the image upload finishes.');
+      setNotice('Wait until the image upload finishes before saving the module.');
       return;
     }
 
@@ -456,69 +417,44 @@ export default function ModuleManager({ modules = [], onRefresh }) {
         ...editing,
         topics: editing.topics.map(syncSections)
       };
-
       await saveLearningModule(payload);
-
-      // Remove the local draft only after Supabase confirms success.
-      setEditing(null);
-      setExpandedTopic(0);
-
+      closeEditor();
       setNotice('Module saved successfully.');
-
       await onRefresh?.();
     } catch (error) {
-      setNotice(error.message || 'Could not save module.');
+      setNotice(error?.message || 'Could not save module.');
     } finally {
       setBusy(false);
     }
   };
 
-  const removeModule = async module => {
-    if (!window.confirm(`Delete "${module.title}" and all its topics?`)) {
-      return;
-    }
+  const removeModule = async (module) => {
+    if (!window.confirm(`Delete "${module.title}" and all its topics?`)) return;
 
     setBusy(true);
     setNotice('');
-
     try {
       await deleteLearningModule(module.id);
-
       setNotice('Module deleted.');
-
       await onRefresh?.();
     } catch (error) {
-      setNotice(error.message || 'Could not delete module.');
+      setNotice(error?.message || 'Could not delete module.');
     } finally {
       setBusy(false);
     }
   };
 
-  const discardDraft = () => {
-    if (
-      editing &&
-      !window.confirm(
-        'Close the editor and discard this unfinished draft?'
-      )
-    ) {
-      return;
-    }
-
-    setEditing(null);
-    setExpandedTopic(0);
-    setNotice('');
-  };
-
-  const editModule = module => {
+  const editModule = (module) => {
     setEditing({
       ...module,
-      topics: (module.topics || []).map(topic => ({
+      topics: (Array.isArray(module.topics) ? module.topics : []).map((topic) => ({
         ...topic,
-        images: topic.images || [],
+        images: Array.isArray(topic.images)
+          ? topic.images.filter((image) => image && typeof image === 'object')
+          : [],
         sections: makeSections(topic)
       }))
     });
-
     setExpandedTopic(0);
     setNotice('');
   };
@@ -529,70 +465,65 @@ export default function ModuleManager({ modules = [], onRefresh }) {
         <div className="module-manager-heading">
           <div>
             <span className="eyebrow">OWNER CONTROL</span>
-
             <h2>
-              {modules.some(m => m.id === editing.id)
+              {modules.some((module) => module.id === editing.id)
                 ? 'Edit Module'
                 : 'Create Module'}
             </h2>
-
-            <p>
-              Your unfinished work is automatically saved in this browser.
-            </p>
           </div>
-
           <button
+            type="button"
             className="secondary-btn"
-            onClick={discardDraft}
+            disabled={busy || uploadingImage}
+            onClick={closeEditor}
           >
             <X size={16} /> Close
           </button>
         </div>
+
+        {draftStatus && (
+          <p className="module-manager-notice" role="status" aria-live="polite">
+            {draftStatus}
+          </p>
+        )}
 
         <div className="module-editor-card">
           <div className="module-editor-grid">
             <label>Module title
               <input
                 value={editing.title || ''}
-                onChange={e => updateModule('title', e.target.value)}
+                onChange={(event) => updateModule('title', event.target.value)}
               />
             </label>
-
             <label>Module number
               <input
                 value={editing.number || ''}
-                onChange={e => updateModule('number', e.target.value)}
+                onChange={(event) => updateModule('number', event.target.value)}
               />
             </label>
-
             <label>Short description
               <input
                 value={editing.short || ''}
-                onChange={e => updateModule('short', e.target.value)}
+                onChange={(event) => updateModule('short', event.target.value)}
               />
             </label>
-
             <label>Icon name
               <input
                 value={editing.icon || ''}
-                onChange={e => updateModule('icon', e.target.value)}
+                onChange={(event) => updateModule('icon', event.target.value)}
               />
             </label>
-
             <label>Theme color
               <input
                 value={editing.color || ''}
-                onChange={e => updateModule('color', e.target.value)}
+                onChange={(event) => updateModule('color', event.target.value)}
               />
             </label>
-
             <label>Sort order
               <input
                 type="number"
                 value={editing.sort_order ?? 999}
-                onChange={e =>
-                  updateModule('sort_order', Number(e.target.value))
-                }
+                onChange={(event) => updateModule('sort_order', Number(event.target.value))}
               />
             </label>
           </div>
@@ -601,9 +532,7 @@ export default function ModuleManager({ modules = [], onRefresh }) {
             <textarea
               rows="3"
               value={editing.description || ''}
-              onChange={e =>
-                updateModule('description', e.target.value)
-              }
+              onChange={(event) => updateModule('description', event.target.value)}
             />
           </label>
 
@@ -611,9 +540,7 @@ export default function ModuleManager({ modules = [], onRefresh }) {
             <input
               type="checkbox"
               checked={Boolean(editing.is_published)}
-              onChange={e =>
-                updateModule('is_published', e.target.checked)
-              }
+              onChange={(event) => updateModule('is_published', event.target.checked)}
             />
             Publish module for students
           </label>
@@ -621,8 +548,7 @@ export default function ModuleManager({ modules = [], onRefresh }) {
 
         <div className="module-topics-heading">
           <h3>Topics ({editing.topics.length})</h3>
-
-          <button className="primary-btn" onClick={addTopic}>
+          <button type="button" className="primary-btn" onClick={addTopic} disabled={busy}>
             <Plus size={16} /> Add Topic
           </button>
         </div>
@@ -631,23 +557,19 @@ export default function ModuleManager({ modules = [], onRefresh }) {
           <div className="module-topic-editor" key={topic.id || index}>
             <div className="module-topic-bar">
               <button
+                type="button"
                 className="module-topic-expand"
-                onClick={() =>
-                  setExpandedTopic(
-                    expandedTopic === index ? -1 : index
-                  )
-                }
+                onClick={() => setExpandedTopic(expandedTopic === index ? -1 : index)}
               >
                 {expandedTopic === index ? <ChevronUp /> : <ChevronDown />}
-
-                <strong>
-                  {topic.title || `Topic ${index + 1}`}
-                </strong>
+                <strong>{topic.title || `Topic ${index + 1}`}</strong>
               </button>
-
               <button
+                type="button"
                 className="danger-icon-btn"
+                disabled={uploadingImage || busy}
                 onClick={() => removeTopic(index)}
+                aria-label={`Delete topic ${topic.title || index + 1}`}
               >
                 <Trash2 size={16} />
               </button>
@@ -658,239 +580,151 @@ export default function ModuleManager({ modules = [], onRefresh }) {
                 <label>Topic title
                   <input
                     value={topic.title || ''}
-                    onChange={e =>
-                      updateTopic(index, 'title', e.target.value)
-                    }
+                    onChange={(event) => updateTopic(index, 'title', event.target.value)}
                   />
                 </label>
-
                 <label>Topic points
                   <input
                     type="number"
                     min="0"
                     value={topic.points ?? 0}
-                    onChange={e =>
-                      updateTopic(
-                        index,
-                        'points',
-                        Math.max(0, Number(e.target.value))
-                      )
-                    }
+                    onChange={(event) => updateTopic(index, 'points', Math.max(0, Number(event.target.value)))}
                   />
                 </label>
 
                 <div className="module-images-heading">
                   <h4>Editable topic sections</h4>
-
-                  <button
-                    className="secondary-btn"
-                    onClick={() => addSection(index)}
-                  >
+                  <button type="button" className="secondary-btn" onClick={() => addSection(index)}>
                     <Plus size={15} /> Add Section
                   </button>
                 </div>
 
-                {(topic.sections || makeSections(topic)).map(
-                  (section, sectionIndex) => (
-                    <div
-                      className="module-image-editor"
-                      key={section.id || sectionIndex}
-                    >
-                      <label>Section heading
-                        <input
-                          value={section.title || ''}
-                          onChange={e =>
-                            updateSection(
-                              index,
-                              sectionIndex,
-                              'title',
-                              e.target.value
-                            )
-                          }
-                          placeholder="Enter section heading"
-                        />
-                      </label>
-
-                      <label>Content type
-                        <select
-                          value={section.type || 'text'}
-                          onChange={e =>
-                            updateSection(
-                              index,
-                              sectionIndex,
-                              'type',
-                              e.target.value
-                            )
-                          }
-                        >
-                          <option value="text">Paragraph / text</option>
-                          <option value="list">
-                            List (one item per line)
-                          </option>
-                        </select>
-                      </label>
-
-                      <label>Section content
-                        <textarea
-                          rows="4"
-                          value={
-                            Array.isArray(section.content)
-                              ? section.content.join('\n')
-                              : section.content || ''
-                          }
-                          onChange={e =>
-                            updateSection(
-                              index,
-                              sectionIndex,
-                              'content',
-                              section.type === 'list'
-                                ? e.target.value
-                                    .split('\n')
-                                    .filter(Boolean)
-                                : e.target.value
-                            )
-                          }
-                          placeholder="Write the section content here..."
-                        />
-                      </label>
-
-                      <div className="module-manager-actions">
-                        <button
-                          className="secondary-btn"
-                          onClick={() =>
-                            moveSection(index, sectionIndex, -1)
-                          }
-                        >
-                          <ArrowUp size={15} /> Move up
-                        </button>
-
-                        <button
-                          className="secondary-btn"
-                          onClick={() =>
-                            moveSection(index, sectionIndex, 1)
-                          }
-                        >
-                          <ArrowDown size={15} /> Move down
-                        </button>
-
-                        <button
-                          className="danger-icon-btn"
-                          onClick={() =>
-                            removeSection(index, sectionIndex)
-                          }
-                        >
-                          <Trash2 size={15} /> Delete section
-                        </button>
-                      </div>
+                {(topic.sections || makeSections(topic)).map((section, sectionIndex) => (
+                  <div className="module-image-editor" key={section.id || sectionIndex}>
+                    <label>Section heading
+                      <input
+                        value={section.title || ''}
+                        onChange={(event) => updateSection(index, sectionIndex, 'title', event.target.value)}
+                        placeholder="Enter section heading"
+                      />
+                    </label>
+                    <label>Content type
+                      <select
+                        value={section.type || 'text'}
+                        onChange={(event) => updateSection(index, sectionIndex, 'type', event.target.value)}
+                      >
+                        <option value="text">Paragraph / text</option>
+                        <option value="list">List (one item per line)</option>
+                      </select>
+                    </label>
+                    <label>Section content
+                      <textarea
+                        rows="4"
+                        value={
+                          Array.isArray(section.content)
+                            ? section.content.join('\n')
+                            : section.content || ''
+                        }
+                        onChange={(event) => updateSection(
+                          index,
+                          sectionIndex,
+                          'content',
+                          section.type === 'list'
+                            ? event.target.value.split('\n').filter(Boolean)
+                            : event.target.value
+                        )}
+                        placeholder="Write the section content here..."
+                      />
+                    </label>
+                    <div className="module-manager-actions">
+                      <button type="button" className="secondary-btn" onClick={() => moveSection(index, sectionIndex, -1)}>
+                        <ArrowUp size={15} /> Move up
+                      </button>
+                      <button type="button" className="secondary-btn" onClick={() => moveSection(index, sectionIndex, 1)}>
+                        <ArrowDown size={15} /> Move down
+                      </button>
+                      <button type="button" className="danger-icon-btn" onClick={() => removeSection(index, sectionIndex)}>
+                        <Trash2 size={15} /> Delete section
+                      </button>
                     </div>
-                  )
-                )}
+                  </div>
+                ))}
 
                 <div className="module-images-heading">
-                  <h4>
-                    <ImagePlus size={17} /> Topic images
-                  </h4>
-
+                  <h4><ImagePlus size={17} /> Topic images</h4>
                   <button
+                    type="button"
                     className="secondary-btn"
                     onClick={() => addImage(index)}
+                    disabled={uploadingImage || busy}
                   >
                     <Plus size={15} /> Add Image
                   </button>
                 </div>
 
-                {(topic.images || []).map((image, imageIndex) => {
-                  const uploadKey = `${index}-${imageIndex}`;
-                  const isUploading = uploadingImage === uploadKey;
+                {(topic.images || []).map((image, imageIndex) => (
+                  <div className="module-image-editor" key={image.id || imageIndex}>
+                    <label>Upload image
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        disabled={uploadingImage || busy}
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          event.target.value = '';
+                          if (file) uploadTopicImage(index, imageIndex, file);
+                        }}
+                      />
+                      <small style={{ display: 'block', marginTop: 7, color: '#8ea8bc', fontSize: 11 }}>
+                        PNG, JPG, WEBP or GIF · Maximum 10 MB
+                      </small>
+                    </label>
 
-                  return (
-                    <div
-                      className="module-image-editor"
-                      key={imageIndex}
-                    >
-                      <label>
-                        <ImageIcon size={15} /> Select image from your device
+                    {uploadingImage && (
+                      <div style={{ gridColumn: '1 / -1', color: '#73dff1', fontSize: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <Loader2 size={15} /> Uploading image...
+                      </div>
+                    )}
 
-                        <input
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp,image/gif"
-                          disabled={Boolean(uploadingImage) || busy}
-                          onChange={e => {
-                            const file = e.target.files?.[0];
-
-                            if (file) {
-                              uploadTopicImage(index, imageIndex, file);
-                            }
-
-                            e.target.value = '';
+                    {image.src && (
+                      <div style={{ gridColumn: '1 / -1', padding: 10, border: '1px solid rgba(123,173,203,.2)', borderRadius: 9, background: 'rgba(4,17,29,.35)' }}>
+                        <img
+                          src={image.src}
+                          alt={image.title || `Topic image ${imageIndex + 1}`}
+                          loading="lazy"
+                          onError={(event) => {
+                            event.currentTarget.style.display = 'none';
                           }}
+                          style={{ display: 'block', width: '100%', maxHeight: 220, objectFit: 'contain', borderRadius: 6 }}
                         />
-                      </label>
+                        <small style={{ display: 'block', marginTop: 7, color: '#75d9ae', fontSize: 11 }}>
+                          Image selected. Save Module to publish this change.
+                        </small>
+                      </div>
+                    )}
 
-                      {image.src && (
-                        <div className="module-upload-preview">
-                          <img
-                            src={image.src}
-                            alt={image.title || 'Topic image preview'}
-                            style={{
-                              display: 'block',
-                              width: '100%',
-                              maxWidth: '320px',
-                              maxHeight: '220px',
-                              objectFit: 'contain',
-                              borderRadius: '10px',
-                              marginTop: '10px'
-                            }}
-                          />
-
-                          <p>Image uploaded / selected</p>
-                        </div>
-                      )}
-
-                      {isUploading && (
-                        <p className="module-manager-notice">
-                          <Upload size={15} /> Uploading image...
-                        </p>
-                      )}
-
-                      <label>Image title
-                        <input
-                          value={image.title || ''}
-                          onChange={e =>
-                            updateImage(
-                              index,
-                              imageIndex,
-                              'title',
-                              e.target.value
-                            )
-                          }
-                        />
-                      </label>
-
-                      <label>Caption
-                        <input
-                          value={image.caption || ''}
-                          onChange={e =>
-                            updateImage(
-                              index,
-                              imageIndex,
-                              'caption',
-                              e.target.value
-                            )
-                          }
-                        />
-                      </label>
-
-                      <button
-                        className="danger-icon-btn"
-                        disabled={isUploading}
-                        onClick={() => removeImage(index, imageIndex)}
-                      >
-                        <Trash2 size={16} /> Remove image
-                      </button>
-                    </div>
-                  );
-                })}
+                    <label>Image title
+                      <input
+                        value={image.title || ''}
+                        onChange={(event) => updateImage(index, imageIndex, 'title', event.target.value)}
+                      />
+                    </label>
+                    <label>Caption
+                      <input
+                        value={image.caption || ''}
+                        onChange={(event) => updateImage(index, imageIndex, 'caption', event.target.value)}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="danger-icon-btn"
+                      disabled={uploadingImage || busy}
+                      onClick={() => removeImage(index, imageIndex)}
+                    >
+                      <Trash2 size={16} /> Remove image
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -898,25 +732,25 @@ export default function ModuleManager({ modules = [], onRefresh }) {
 
         <div className="module-editor-actions">
           <button
+            type="button"
             className="secondary-btn"
-            onClick={discardDraft}
+            disabled={busy || uploadingImage}
+            onClick={closeEditor}
           >
             Cancel
           </button>
-
           <button
+            type="button"
             className="primary-btn"
-            disabled={busy || Boolean(uploadingImage)}
+            disabled={busy || uploadingImage}
             onClick={save}
           >
-            <Save size={16} />
-            {busy ? 'Saving...' : 'Save Module'}
+            {uploadingImage ? <Loader2 size={16} /> : <Save size={16} />}
+            {uploadingImage ? 'Uploading image...' : busy ? 'Saving...' : 'Save Module'}
           </button>
         </div>
 
-        {notice && (
-          <p className="module-manager-notice">{notice}</p>
-        )}
+        {notice && <p className="module-manager-notice" role="status">{notice}</p>}
       </section>
     );
   }
@@ -927,12 +761,10 @@ export default function ModuleManager({ modules = [], onRefresh }) {
         <div>
           <span className="eyebrow">OWNER CONTROL</span>
           <h2>Learning Module Manager</h2>
-          <p>
-            Manage modules, topics, section headings, content and images.
-          </p>
+          <p>Manage modules, topics, section headings, content and images.</p>
         </div>
-
         <button
+          type="button"
           className="primary-btn"
           onClick={() => {
             setEditing(emptyModule());
@@ -944,52 +776,34 @@ export default function ModuleManager({ modules = [], onRefresh }) {
         </button>
       </div>
 
-      {notice && (
-        <p className="module-manager-notice">{notice}</p>
-      )}
+      {notice && <p className="module-manager-notice" role="status">{notice}</p>}
 
       <div className="module-manager-list">
-        {modules.map(module => (
+        {modules.map((module) => (
           <article className="module-manager-item" key={module.id}>
             <div className="module-manager-item-info">
-              <span className="module-manager-number">
-                {module.number}
-              </span>
-
+              <span className="module-manager-number">{module.number}</span>
               <div>
                 <h3>{module.title}</h3>
-
                 <p>
-                  {module.topics?.length || 0} topics ·{' '}
-                  {module.is_published ? 'Published' : 'Draft'}
+                  {module.topics?.length || 0} topics · {module.is_published ? 'Published' : 'Draft'}
                 </p>
               </div>
             </div>
-
             <div className="module-manager-actions">
-              <button
-                className="secondary-btn"
-                onClick={() => editModule(module)}
-              >
+              <button type="button" className="secondary-btn" onClick={() => editModule(module)}>
                 <Edit3 size={15} /> Edit
               </button>
-
-              <button
-                className="danger-icon-btn"
-                onClick={() => removeModule(module)}
-              >
+              <button type="button" className="danger-icon-btn" disabled={busy} onClick={() => removeModule(module)}>
                 <Trash2 size={16} />
               </button>
-
               {module.is_published ? <Eye size={17} /> : <EyeOff size={17} />}
             </div>
           </article>
         ))}
-
-        {modules.length === 0 && (
-          <p>No modules found. Create your first module.</p>
-        )}
+        {modules.length === 0 && <p>No modules found. Create your first module.</p>}
       </div>
     </section>
   );
 }
+
