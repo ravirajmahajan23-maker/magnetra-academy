@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Plus, Trash2, Save, Edit3, ChevronDown, ChevronUp,
   ImagePlus, Eye, EyeOff, X, ArrowUp, ArrowDown,
@@ -23,7 +23,6 @@ function getSavedModuleDraft() {
 
     const parsed = JSON.parse(saved);
 
-    // Current draft format.
     if (
       parsed &&
       parsed.editing &&
@@ -33,7 +32,6 @@ function getSavedModuleDraft() {
       return parsed;
     }
 
-    // Also accept a directly stored module object.
     if (
       parsed &&
       typeof parsed === 'object' &&
@@ -123,50 +121,115 @@ function syncSections(topic) {
 }
 
 export default function ModuleManager({ modules = [], onRefresh }) {
-  // Read the saved draft once when this component is created.
+  // Restore the saved draft when the editor mounts.
   const [initialDraft] = useState(() => getSavedModuleDraft());
 
-  const [editing, setEditing] = useState(
+  const [editingState, setEditingState] = useState(
     () => initialDraft?.editing ?? null
   );
 
-  const [expandedTopic, setExpandedTopic] = useState(
+  const [expandedTopicState, setExpandedTopicState] = useState(
     () => initialDraft?.expandedTopic ?? 0
+  );
+
+  // Refs always hold the latest values, including before React renders again.
+  const editingRef = useRef(initialDraft?.editing ?? null);
+
+  const expandedTopicRef = useRef(
+    initialDraft?.expandedTopic ?? 0
   );
 
   const [busy, setBusy] = useState(false);
   const [uploadingImage, setUploadingImage] = useState('');
+
   const [notice, setNotice] = useState(
     () => initialDraft?.editing
       ? 'Previous unfinished draft restored automatically.'
       : ''
   );
 
-  // AUTOMATIC DRAFT SAVING
-  // Whenever module content changes, save it to this browser.
-  useEffect(() => {
+  // Save the current draft directly to browser storage.
+  const persistDraft = (nextEditing, nextExpandedTopic) => {
     try {
-      if (editing) {
+      if (nextEditing) {
         const draft = {
-          editing,
-          expandedTopic,
+          editing: nextEditing,
+          expandedTopic: nextExpandedTopic,
           savedAt: new Date().toISOString()
         };
 
+        const serializedDraft = JSON.stringify(draft);
+
         window.localStorage.setItem(
           MODULE_DRAFT_KEY,
-          JSON.stringify(draft)
+          serializedDraft
         );
+
+        // Verify that the browser actually stored the draft.
+        const storedDraft = window.localStorage.getItem(
+          MODULE_DRAFT_KEY
+        );
+
+        if (storedDraft !== serializedDraft) {
+          throw new Error('Draft verification failed.');
+        }
       } else {
         window.localStorage.removeItem(MODULE_DRAFT_KEY);
       }
+
+      return true;
     } catch (error) {
       console.error('Could not save module draft:', error);
+
       setNotice(
-        'Warning: Browser draft storage is unavailable or full. Save your module to Supabase.'
+        'WARNING: Draft could not be saved in browser storage. Please save your module to Supabase.'
+      );
+
+      return false;
+    }
+  };
+
+  // Custom editing setter:
+  // updates the ref, React state and browser storage immediately.
+  const setEditing = value => {
+    const nextEditing =
+      typeof value === 'function'
+        ? value(editingRef.current)
+        : value;
+
+    editingRef.current = nextEditing;
+
+    setEditingState(nextEditing);
+
+    persistDraft(
+      nextEditing,
+      expandedTopicRef.current
+    );
+  };
+
+  // Custom expanded-topic setter:
+  // also preserves the latest editing data in browser storage.
+  const setExpandedTopic = value => {
+    const nextExpandedTopic =
+      typeof value === 'function'
+        ? value(expandedTopicRef.current)
+        : value;
+
+    expandedTopicRef.current = nextExpandedTopic;
+
+    setExpandedTopicState(nextExpandedTopic);
+
+    if (editingRef.current) {
+      persistDraft(
+        editingRef.current,
+        nextExpandedTopic
       );
     }
-  }, [editing, expandedTopic]);
+  };
+
+  // Current values used by the editor UI.
+  const editing = editingState;
+  const expandedTopic = expandedTopicState;
 
   const updateModule = (key, value) => {
     setEditing(current => ({
@@ -217,6 +280,7 @@ export default function ModuleManager({ modules = [], onRefresh }) {
     const sections = [...(topic.sections || makeSections(topic))];
 
     sections.splice(sectionIndex, 1);
+
     updateTopic(topicIndex, 'sections', sections);
   };
 
@@ -242,12 +306,14 @@ export default function ModuleManager({ modules = [], onRefresh }) {
   };
 
   const addTopic = () => {
+    const newTopicIndex = editing.topics.length;
+
     setEditing(current => ({
       ...current,
       topics: [...current.topics, emptyTopic()]
     }));
 
-    setExpandedTopic(editing.topics.length);
+    setExpandedTopic(newTopicIndex);
   };
 
   const removeTopic = index => {
@@ -275,14 +341,26 @@ export default function ModuleManager({ modules = [], onRefresh }) {
   };
 
   const updateImage = (topicIndex, imageIndex, key, value) => {
-    const images = [...(editing.topics[topicIndex].images || [])];
+    setEditing(current => {
+      const topics = [...current.topics];
+      const topic = topics[topicIndex];
+      const images = [...(topic.images || [])];
 
-    images[imageIndex] = {
-      ...images[imageIndex],
-      [key]: value
-    };
+      images[imageIndex] = {
+        ...images[imageIndex],
+        [key]: value
+      };
 
-    updateTopic(topicIndex, 'images', images);
+      topics[topicIndex] = {
+        ...topic,
+        images
+      };
+
+      return {
+        ...current,
+        topics
+      };
+    });
   };
 
   const uploadTopicImage = async (topicIndex, imageIndex, file) => {
@@ -334,7 +412,12 @@ export default function ModuleManager({ modules = [], onRefresh }) {
         throw new Error('Could not get the uploaded image URL.');
       }
 
-      updateImage(topicIndex, imageIndex, 'src', data.publicUrl);
+      updateImage(
+        topicIndex,
+        imageIndex,
+        'src',
+        data.publicUrl
+      );
 
       setNotice(
         'Image uploaded successfully. Save the module to keep the change.'
@@ -350,6 +433,7 @@ export default function ModuleManager({ modules = [], onRefresh }) {
     const images = [...(editing.topics[topicIndex].images || [])];
 
     images.splice(imageIndex, 1);
+
     updateTopic(topicIndex, 'images', images);
   };
 
@@ -375,8 +459,10 @@ export default function ModuleManager({ modules = [], onRefresh }) {
 
       await saveLearningModule(payload);
 
-      // Successful Supabase save: clear the local draft.
+      // Remove the local draft only after Supabase confirms success.
       setEditing(null);
+      setExpandedTopic(0);
+
       setNotice('Module saved successfully.');
 
       await onRefresh?.();
@@ -397,6 +483,7 @@ export default function ModuleManager({ modules = [], onRefresh }) {
 
     try {
       await deleteLearningModule(module.id);
+
       setNotice('Module deleted.');
 
       await onRefresh?.();
