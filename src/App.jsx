@@ -1868,18 +1868,20 @@ export default function App() {
           </section>
         )}
 
-        {page === 'modules' && profile.role === 'owner' && (
-          <section className="page-content">
-            {modulesLoading ? (
-              <div className="empty-state">Loading learning modules...</div>
-            ) : (
-              <ModuleManager
-                modules={modules}
-                onRefresh={refreshModules}
-              />
-            )}
-          </section>
-        )}
+        {profile.role === 'owner' && (
+  <div
+    style={{
+      display: page === 'modules' ? 'block' : 'none'
+    }}
+  >
+    <section className="page-content">
+      <ModuleManager
+        modules={modules}
+        onRefresh={refreshModules}
+      />
+    </section>
+  </div>
+)}
 
         {page === 'exams' && (
           <PracticeExam
