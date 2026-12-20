@@ -1,5 +1,5 @@
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Plus, Trash2, Save, Edit3, ChevronDown, ChevronUp,
   ImagePlus, Eye, EyeOff, X, ArrowUp, ArrowDown,
@@ -13,6 +13,45 @@ import { supabase } from '../lib/supabase.js';
 
 const IMAGE_BUCKET = 'magnetra-topic-images';
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
+const MODULE_DRAFT_KEY = 'magnetra_module_manager_draft_v1';
+
+// Restore a previously saved draft from this browser.
+function getSavedModuleDraft() {
+  try {
+    const saved = window.localStorage.getItem(MODULE_DRAFT_KEY);
+
+    if (!saved) return null;
+
+    const parsed = JSON.parse(saved);
+
+    // Current draft format.
+    if (
+      parsed &&
+      parsed.editing &&
+      typeof parsed.editing === 'object' &&
+      Array.isArray(parsed.editing.topics)
+    ) {
+      return parsed;
+    }
+
+    // Also accept a directly stored module object.
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      Array.isArray(parsed.topics)
+    ) {
+      return {
+        editing: parsed,
+        expandedTopic: 0
+      };
+    }
+
+    return null;
+  } catch (error) {
+    console.error('Could not restore module draft:', error);
+    return null;
+  }
+}
 
 const defaultSections = [
   { id: 'definition', title: 'Definition', type: 'text', content: '' },
@@ -64,6 +103,7 @@ function makeSections(topic) {
 
   return defaultSections.map(section => {
     const value = topic[section.id];
+
     return {
       ...section,
       content: value ?? (section.type === 'list' ? [] : '')
@@ -84,14 +124,56 @@ function syncSections(topic) {
 }
 
 export default function ModuleManager({ modules = [], onRefresh }) {
-  const [editing, setEditing] = useState(null);
-  const [expandedTopic, setExpandedTopic] = useState(0);
+  // Read the saved draft once when this component is created.
+  const [initialDraft] = useState(() => getSavedModuleDraft());
+
+  const [editing, setEditing] = useState(
+    () => initialDraft?.editing ?? null
+  );
+
+  const [expandedTopic, setExpandedTopic] = useState(
+    () => initialDraft?.expandedTopic ?? 0
+  );
+
   const [busy, setBusy] = useState(false);
   const [uploadingImage, setUploadingImage] = useState('');
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(
+    () => initialDraft?.editing
+      ? 'Previous unfinished draft restored automatically.'
+      : ''
+  );
+
+  // AUTOMATIC DRAFT SAVING
+  // Whenever module content changes, save it to this browser.
+  useEffect(() => {
+    try {
+      if (editing) {
+        const draft = {
+          editing,
+          expandedTopic,
+          savedAt: new Date().toISOString()
+        };
+
+        window.localStorage.setItem(
+          MODULE_DRAFT_KEY,
+          JSON.stringify(draft)
+        );
+      } else {
+        window.localStorage.removeItem(MODULE_DRAFT_KEY);
+      }
+    } catch (error) {
+      console.error('Could not save module draft:', error);
+      setNotice(
+        'Warning: Browser draft storage is unavailable or full. Save your module to Supabase.'
+      );
+    }
+  }, [editing, expandedTopic]);
 
   const updateModule = (key, value) => {
-    setEditing(current => ({ ...current, [key]: value }));
+    setEditing(current => ({
+      ...current,
+      [key]: value
+    }));
   };
 
   const updateTopic = (index, key, value) => {
@@ -176,6 +258,12 @@ export default function ModuleManager({ modules = [], onRefresh }) {
       ...current,
       topics: current.topics.filter((_, i) => i !== index)
     }));
+
+    setExpandedTopic(current => {
+      if (current === index) return Math.max(0, index - 1);
+      if (current > index) return current - 1;
+      return current;
+    });
   };
 
   const addImage = index => {
@@ -212,6 +300,7 @@ export default function ModuleManager({ modules = [], onRefresh }) {
     }
 
     const uploadKey = `${topicIndex}-${imageIndex}`;
+
     setUploadingImage(uploadKey);
     setNotice('');
 
@@ -221,6 +310,7 @@ export default function ModuleManager({ modules = [], onRefresh }) {
         : 'webp';
 
       const safeExtension = extension || 'webp';
+
       const uniqueName = `topic-${Date.now()}-${Math.random()
         .toString(36)
         .slice(2)}.${safeExtension}`;
@@ -246,7 +336,10 @@ export default function ModuleManager({ modules = [], onRefresh }) {
       }
 
       updateImage(topicIndex, imageIndex, 'src', data.publicUrl);
-      setNotice('Image uploaded successfully. Save the module to keep the change.');
+
+      setNotice(
+        'Image uploaded successfully. Save the module to keep the change.'
+      );
     } catch (error) {
       setNotice(error.message || 'Image upload failed. Please try again.');
     } finally {
@@ -262,7 +355,7 @@ export default function ModuleManager({ modules = [], onRefresh }) {
   };
 
   const save = async () => {
-    if (!editing.title.trim()) {
+    if (!(editing.title || '').trim()) {
       setNotice('Enter a module title.');
       return;
     }
@@ -282,8 +375,11 @@ export default function ModuleManager({ modules = [], onRefresh }) {
       };
 
       await saveLearningModule(payload);
+
+      // Successful Supabase save: clear the local draft.
       setEditing(null);
       setNotice('Module saved successfully.');
+
       await onRefresh?.();
     } catch (error) {
       setNotice(error.message || 'Could not save module.');
@@ -293,7 +389,9 @@ export default function ModuleManager({ modules = [], onRefresh }) {
   };
 
   const removeModule = async module => {
-    if (!window.confirm(`Delete "${module.title}" and all its topics?`)) return;
+    if (!window.confirm(`Delete "${module.title}" and all its topics?`)) {
+      return;
+    }
 
     setBusy(true);
     setNotice('');
@@ -301,12 +399,28 @@ export default function ModuleManager({ modules = [], onRefresh }) {
     try {
       await deleteLearningModule(module.id);
       setNotice('Module deleted.');
+
       await onRefresh?.();
     } catch (error) {
       setNotice(error.message || 'Could not delete module.');
     } finally {
       setBusy(false);
     }
+  };
+
+  const discardDraft = () => {
+    if (
+      editing &&
+      !window.confirm(
+        'Close the editor and discard this unfinished draft?'
+      )
+    ) {
+      return;
+    }
+
+    setEditing(null);
+    setExpandedTopic(0);
+    setNotice('');
   };
 
   const editModule = module => {
@@ -329,16 +443,21 @@ export default function ModuleManager({ modules = [], onRefresh }) {
         <div className="module-manager-heading">
           <div>
             <span className="eyebrow">OWNER CONTROL</span>
+
             <h2>
               {modules.some(m => m.id === editing.id)
                 ? 'Edit Module'
                 : 'Create Module'}
             </h2>
+
+            <p>
+              Your unfinished work is automatically saved in this browser.
+            </p>
           </div>
 
           <button
             className="secondary-btn"
-            onClick={() => setEditing(null)}
+            onClick={discardDraft}
           >
             <X size={16} /> Close
           </button>
@@ -348,14 +467,14 @@ export default function ModuleManager({ modules = [], onRefresh }) {
           <div className="module-editor-grid">
             <label>Module title
               <input
-                value={editing.title}
+                value={editing.title || ''}
                 onChange={e => updateModule('title', e.target.value)}
               />
             </label>
 
             <label>Module number
               <input
-                value={editing.number}
+                value={editing.number || ''}
                 onChange={e => updateModule('number', e.target.value)}
               />
             </label>
@@ -385,7 +504,9 @@ export default function ModuleManager({ modules = [], onRefresh }) {
               <input
                 type="number"
                 value={editing.sort_order ?? 999}
-                onChange={e => updateModule('sort_order', Number(e.target.value))}
+                onChange={e =>
+                  updateModule('sort_order', Number(e.target.value))
+                }
               />
             </label>
           </div>
@@ -394,7 +515,9 @@ export default function ModuleManager({ modules = [], onRefresh }) {
             <textarea
               rows="3"
               value={editing.description || ''}
-              onChange={e => updateModule('description', e.target.value)}
+              onChange={e =>
+                updateModule('description', e.target.value)
+              }
             />
           </label>
 
@@ -402,7 +525,9 @@ export default function ModuleManager({ modules = [], onRefresh }) {
             <input
               type="checkbox"
               checked={Boolean(editing.is_published)}
-              onChange={e => updateModule('is_published', e.target.checked)}
+              onChange={e =>
+                updateModule('is_published', e.target.checked)
+              }
             />
             Publish module for students
           </label>
@@ -421,12 +546,17 @@ export default function ModuleManager({ modules = [], onRefresh }) {
             <div className="module-topic-bar">
               <button
                 className="module-topic-expand"
-                onClick={() => setExpandedTopic(
-                  expandedTopic === index ? -1 : index
-                )}
+                onClick={() =>
+                  setExpandedTopic(
+                    expandedTopic === index ? -1 : index
+                  )
+                }
               >
                 {expandedTopic === index ? <ChevronUp /> : <ChevronDown />}
-                <strong>{topic.title || `Topic ${index + 1}`}</strong>
+
+                <strong>
+                  {topic.title || `Topic ${index + 1}`}
+                </strong>
               </button>
 
               <button
@@ -442,7 +572,9 @@ export default function ModuleManager({ modules = [], onRefresh }) {
                 <label>Topic title
                   <input
                     value={topic.title || ''}
-                    onChange={e => updateTopic(index, 'title', e.target.value)}
+                    onChange={e =>
+                      updateTopic(index, 'title', e.target.value)
+                    }
                   />
                 </label>
 
@@ -451,11 +583,13 @@ export default function ModuleManager({ modules = [], onRefresh }) {
                     type="number"
                     min="0"
                     value={topic.points ?? 0}
-                    onChange={e => updateTopic(
-                      index,
-                      'points',
-                      Math.max(0, Number(e.target.value))
-                    )}
+                    onChange={e =>
+                      updateTopic(
+                        index,
+                        'points',
+                        Math.max(0, Number(e.target.value))
+                      )
+                    }
                   />
                 </label>
 
@@ -479,12 +613,14 @@ export default function ModuleManager({ modules = [], onRefresh }) {
                       <label>Section heading
                         <input
                           value={section.title || ''}
-                          onChange={e => updateSection(
-                            index,
-                            sectionIndex,
-                            'title',
-                            e.target.value
-                          )}
+                          onChange={e =>
+                            updateSection(
+                              index,
+                              sectionIndex,
+                              'title',
+                              e.target.value
+                            )
+                          }
                           placeholder="Enter section heading"
                         />
                       </label>
@@ -492,15 +628,19 @@ export default function ModuleManager({ modules = [], onRefresh }) {
                       <label>Content type
                         <select
                           value={section.type || 'text'}
-                          onChange={e => updateSection(
-                            index,
-                            sectionIndex,
-                            'type',
-                            e.target.value
-                          )}
+                          onChange={e =>
+                            updateSection(
+                              index,
+                              sectionIndex,
+                              'type',
+                              e.target.value
+                            )
+                          }
                         >
                           <option value="text">Paragraph / text</option>
-                          <option value="list">List (one item per line)</option>
+                          <option value="list">
+                            List (one item per line)
+                          </option>
                         </select>
                       </label>
 
@@ -512,14 +652,18 @@ export default function ModuleManager({ modules = [], onRefresh }) {
                               ? section.content.join('\n')
                               : section.content || ''
                           }
-                          onChange={e => updateSection(
-                            index,
-                            sectionIndex,
-                            'content',
-                            section.type === 'list'
-                              ? e.target.value.split('\n').filter(Boolean)
-                              : e.target.value
-                          )}
+                          onChange={e =>
+                            updateSection(
+                              index,
+                              sectionIndex,
+                              'content',
+                              section.type === 'list'
+                                ? e.target.value
+                                    .split('\n')
+                                    .filter(Boolean)
+                                : e.target.value
+                            )
+                          }
                           placeholder="Write the section content here..."
                         />
                       </label>
@@ -527,21 +671,27 @@ export default function ModuleManager({ modules = [], onRefresh }) {
                       <div className="module-manager-actions">
                         <button
                           className="secondary-btn"
-                          onClick={() => moveSection(index, sectionIndex, -1)}
+                          onClick={() =>
+                            moveSection(index, sectionIndex, -1)
+                          }
                         >
                           <ArrowUp size={15} /> Move up
                         </button>
 
                         <button
                           className="secondary-btn"
-                          onClick={() => moveSection(index, sectionIndex, 1)}
+                          onClick={() =>
+                            moveSection(index, sectionIndex, 1)
+                          }
                         >
                           <ArrowDown size={15} /> Move down
                         </button>
 
                         <button
                           className="danger-icon-btn"
-                          onClick={() => removeSection(index, sectionIndex)}
+                          onClick={() =>
+                            removeSection(index, sectionIndex)
+                          }
                         >
                           <Trash2 size={15} /> Delete section
                         </button>
@@ -551,7 +701,9 @@ export default function ModuleManager({ modules = [], onRefresh }) {
                 )}
 
                 <div className="module-images-heading">
-                  <h4><ImagePlus size={17} /> Topic images</h4>
+                  <h4>
+                    <ImagePlus size={17} /> Topic images
+                  </h4>
 
                   <button
                     className="secondary-btn"
@@ -566,18 +718,24 @@ export default function ModuleManager({ modules = [], onRefresh }) {
                   const isUploading = uploadingImage === uploadKey;
 
                   return (
-                    <div className="module-image-editor" key={imageIndex}>
+                    <div
+                      className="module-image-editor"
+                      key={imageIndex}
+                    >
                       <label>
                         <ImageIcon size={15} /> Select image from your device
+
                         <input
                           type="file"
                           accept="image/png,image/jpeg,image/webp,image/gif"
                           disabled={Boolean(uploadingImage) || busy}
                           onChange={e => {
                             const file = e.target.files?.[0];
+
                             if (file) {
                               uploadTopicImage(index, imageIndex, file);
                             }
+
                             e.target.value = '';
                           }}
                         />
@@ -598,6 +756,7 @@ export default function ModuleManager({ modules = [], onRefresh }) {
                               marginTop: '10px'
                             }}
                           />
+
                           <p>Image uploaded / selected</p>
                         </div>
                       )}
@@ -611,24 +770,28 @@ export default function ModuleManager({ modules = [], onRefresh }) {
                       <label>Image title
                         <input
                           value={image.title || ''}
-                          onChange={e => updateImage(
-                            index,
-                            imageIndex,
-                            'title',
-                            e.target.value
-                          )}
+                          onChange={e =>
+                            updateImage(
+                              index,
+                              imageIndex,
+                              'title',
+                              e.target.value
+                            )
+                          }
                         />
                       </label>
 
                       <label>Caption
                         <input
                           value={image.caption || ''}
-                          onChange={e => updateImage(
-                            index,
-                            imageIndex,
-                            'caption',
-                            e.target.value
-                          )}
+                          onChange={e =>
+                            updateImage(
+                              index,
+                              imageIndex,
+                              'caption',
+                              e.target.value
+                            )
+                          }
                         />
                       </label>
 
@@ -650,7 +813,7 @@ export default function ModuleManager({ modules = [], onRefresh }) {
         <div className="module-editor-actions">
           <button
             className="secondary-btn"
-            onClick={() => setEditing(null)}
+            onClick={discardDraft}
           >
             Cancel
           </button>
@@ -660,11 +823,14 @@ export default function ModuleManager({ modules = [], onRefresh }) {
             disabled={busy || Boolean(uploadingImage)}
             onClick={save}
           >
-            <Save size={16} /> {busy ? 'Saving...' : 'Save Module'}
+            <Save size={16} />
+            {busy ? 'Saving...' : 'Save Module'}
           </button>
         </div>
 
-        {notice && <p className="module-manager-notice">{notice}</p>}
+        {notice && (
+          <p className="module-manager-notice">{notice}</p>
+        )}
       </section>
     );
   }
@@ -675,27 +841,38 @@ export default function ModuleManager({ modules = [], onRefresh }) {
         <div>
           <span className="eyebrow">OWNER CONTROL</span>
           <h2>Learning Module Manager</h2>
-          <p>Manage modules, topics, section headings, content and images.</p>
+          <p>
+            Manage modules, topics, section headings, content and images.
+          </p>
         </div>
 
         <button
           className="primary-btn"
-          onClick={() => setEditing(emptyModule())}
+          onClick={() => {
+            setEditing(emptyModule());
+            setExpandedTopic(0);
+            setNotice('');
+          }}
         >
           <Plus size={17} /> New Module
         </button>
       </div>
 
-      {notice && <p className="module-manager-notice">{notice}</p>}
+      {notice && (
+        <p className="module-manager-notice">{notice}</p>
+      )}
 
       <div className="module-manager-list">
         {modules.map(module => (
           <article className="module-manager-item" key={module.id}>
             <div className="module-manager-item-info">
-              <span className="module-manager-number">{module.number}</span>
+              <span className="module-manager-number">
+                {module.number}
+              </span>
 
               <div>
                 <h3>{module.title}</h3>
+
                 <p>
                   {module.topics?.length || 0} topics ·{' '}
                   {module.is_published ? 'Published' : 'Draft'}
