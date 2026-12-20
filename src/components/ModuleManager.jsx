@@ -1,5 +1,4 @@
-
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Plus, Trash2, Save, Edit3, ChevronDown, ChevronUp,
   ImagePlus, Eye, EyeOff, X, ArrowUp, ArrowDown,
