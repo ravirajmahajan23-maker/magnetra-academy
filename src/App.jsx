@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity, ArrowLeft, ArrowRight, Award, BookOpen, Boxes,
-  Calculator, Check, ChevronRight, CircleHelp, Clock3, Cpu,
-  GraduationCap, Layers3, LogOut, Menu, Search, Save, ShieldCheck,
-  Sparkles, Users, X, LockKeyhole
+  Calculator, Check, ChevronRight, Clock3, Cpu, GraduationCap,
+  Layers3, LockKeyhole, LogOut, Menu, Search, Save, ShieldCheck,
+  Sparkles, Users, X
 } from 'lucide-react';
 import { gsap } from 'gsap';
 
@@ -16,6 +16,13 @@ import TopicEditor from './components/TopicEditor.jsx';
 import { starterExam } from './data/course.js';
 import { isSupabaseConfigured, supabase } from './lib/supabase.js';
 import { loadLearningModules } from './lib/learningModules.js';
+
+const PASSWORD_RESET_REDIRECT =
+  'https://ravirajmahajan23-maker.github.io/magnetra-academy/';
+
+const starterQuestions = Array.isArray(starterExam?.questions)
+  ? starterExam.questions.filter((question) => question && typeof question === 'object')
+  : [];
 
 const categoryIcons = {
   activity: Activity,
@@ -32,8 +39,33 @@ const categoryIcons = {
   Calculator
 };
 
-const PASSWORD_RESET_REDIRECT =
-  'https://ravirajmahajan23-maker.github.io/magnetra-academy/';
+function normalizeModules(value) {
+  if (!Array.isArray(value)) return [];
+
+  return value
+    .filter((module) => module && typeof module === 'object')
+    .map((module) => ({
+      ...module,
+      title: typeof module.title === 'string' ? module.title : 'Untitled module',
+      description: typeof module.description === 'string' ? module.description : '',
+      short: typeof module.short === 'string' ? module.short : '',
+      topics: Array.isArray(module.topics)
+        ? module.topics.filter((topic) => topic && typeof topic === 'object')
+        : []
+    }));
+}
+
+function hasUsableImageSource(source) {
+  return typeof source === 'string' && source.trim().length > 0;
+}
+
+function safeDate(value) {
+  if (!value) return 'Not available';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? 'Not available'
+    : date.toLocaleDateString('en-IN');
+}
 
 export default function App() {
   const [session, setSession] = useState(null);
@@ -55,12 +87,14 @@ export default function App() {
 
   const [students, setStudents] = useState([]);
   const [studentLoading, setStudentLoading] = useState(false);
+  const [updatingStudentIds, setUpdatingStudentIds] = useState([]);
 
   const [quizAnswers, setQuizAnswers] = useState({});
   const [quizSubmitted, setQuizSubmitted] = useState(false);
   const [quizSaving, setQuizSaving] = useState(false);
   const [quizResult, setQuizResult] = useState(null);
   const [savedScores, setSavedScores] = useState([]);
+  const [scoresLoading, setScoresLoading] = useState(false);
 
   const [globalNotice, setGlobalNotice] = useState('');
 
@@ -72,52 +106,149 @@ export default function App() {
   const [recoveryError, setRecoveryError] = useState('');
   const [recoverySuccess, setRecoverySuccess] = useState('');
 
+  // Request IDs prevent old asynchronous requests from replacing newer state.
+  const profileRequestRef = useRef(0);
+  const modulesRequestRef = useRef(0);
+  const studentsRequestRef = useRef(0);
+  const scoresRequestRef = useRef(0);
+  const studentUpdateLocksRef = useRef(new Set());
+  const quizSaveLockRef = useRef(false);
+  const loginInProgressRef = useRef(false);
+  const recoveryModeRef = useRef(false);
+  const mountedRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+      profileRequestRef.current += 1;
+      modulesRequestRef.current += 1;
+      studentsRequestRef.current += 1;
+      scoresRequestRef.current += 1;
+    };
+  }, []);
+
   const fetchProfile = useCallback(async (currentSession) => {
     if (!supabase || !currentSession?.user?.id) {
       setProfile(null);
-      return;
-    }
-
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('id, username, role, is_active, created_at')
-      .eq('id', currentSession.user.id)
-      .single();
-
-    if (error || !data || !data.is_active) {
-      await supabase.auth.signOut();
       setSession(null);
-      setProfile(null);
-
-      setGlobalNotice(
-        data && !data.is_active
-          ? 'This account is currently inactive. Contact the site owner.'
-          : 'Could not load your account profile. Check the database setup.'
-      );
-
-      return;
+      return {
+        success: false,
+        message: 'A valid login session could not be found.'
+      };
     }
 
-    setSession(currentSession);
-    setProfile(data);
+    const requestId = ++profileRequestRef.current;
+    const isLatestRequest = () =>
+      mountedRef.current && requestId === profileRequestRef.current;
+
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('id, username, role, is_active, created_at')
+        .eq('id', currentSession.user.id)
+        .maybeSingle();
+
+      if (!isLatestRequest()) {
+        return { success: false, stale: true, message: 'A newer account request replaced this one.' };
+      }
+
+      // A temporary database/network failure is not proof that the account is invalid.
+      if (error) {
+        setSession(currentSession);
+        setProfile(null);
+        const message = `Could not load your account profile: ${error.message}`;
+        setGlobalNotice(message);
+        return { success: false, message };
+      }
+
+      if (!data) {
+        const message = 'Your account profile could not be found. Contact the site owner.';
+        profileRequestRef.current += 1;
+        setSession(null);
+        setProfile(null);
+        setGlobalNotice(message);
+        await supabase.auth.signOut();
+        return { success: false, message };
+      }
+
+      if (data.is_active !== true) {
+        const message = 'This account is currently inactive. Contact the site owner.';
+        profileRequestRef.current += 1;
+        setSession(null);
+        setProfile(null);
+        setGlobalNotice(message);
+        await supabase.auth.signOut();
+        return { success: false, message };
+      }
+
+      if (!['owner', 'student'].includes(data.role)) {
+        const message = 'This account has an invalid access role. Contact the site owner.';
+        profileRequestRef.current += 1;
+        setSession(null);
+        setProfile(null);
+        setGlobalNotice(message);
+        await supabase.auth.signOut();
+        return { success: false, message };
+      }
+
+      const safeProfile = {
+        ...data,
+        username:
+          typeof data.username === 'string' && data.username.trim()
+            ? data.username.trim()
+            : 'User'
+      };
+
+      setSession(currentSession);
+      setProfile(safeProfile);
+      setGlobalNotice('');
+      return { success: true, profile: safeProfile };
+    } catch (error) {
+      if (!isLatestRequest()) {
+        return { success: false, stale: true, message: 'A newer account request replaced this one.' };
+      }
+
+      const message = error?.message || 'An unexpected error occurred while loading your account.';
+      setSession(currentSession);
+      setProfile(null);
+      setGlobalNotice(message);
+      return { success: false, message };
+    }
   }, []);
 
   const refreshOwnerStatus = useCallback(async () => {
-    if (!supabase) return;
+    if (!supabase) return { success: false };
 
-    const { data } = await supabase.functions.invoke('owner-status');
+    try {
+      const { data, error } = await supabase.functions.invoke('owner-status');
+      if (error) throw error;
 
-    if (typeof data?.claimed === 'boolean') {
-      setOwnerClaimed(data.claimed);
+      if (typeof data?.claimed === 'boolean') {
+        setOwnerClaimed(data.claimed);
+        return { success: true, claimed: data.claimed };
+      }
+
+      return { success: false };
+    } catch (error) {
+      // Owner-status availability should not prevent a returning user from logging in.
+      setGlobalNotice((current) =>
+        current || `Could not verify owner registration status: ${error?.message || 'Unknown error.'}`
+      );
+      return { success: false, message: error?.message };
     }
   }, []);
 
   const refreshModules = useCallback(async () => {
     if (!profile) {
+      modulesRequestRef.current += 1;
       setModules([]);
-      return;
+      setModulesLoading(false);
+      return { success: true, data: [] };
     }
 
+    const requestId = ++modulesRequestRef.current;
     setModulesLoading(true);
 
     try {
@@ -125,17 +256,36 @@ export default function App() {
         isOwner: profile.role === 'owner'
       });
 
-      if (result.error) {
-        setGlobalNotice(`Module loading error: ${result.error.message}`);
-        setModules([]);
-      } else {
-        setModules(result.data || []);
+      if (requestId !== modulesRequestRef.current || !mountedRef.current) {
+        return { success: false, stale: true };
       }
+
+      if (result?.error) {
+        const message = `Module loading error: ${result.error.message || 'Unknown database error.'}`;
+        setGlobalNotice(message);
+        setModules([]);
+        return { success: false, message };
+      }
+
+      const normalized = normalizeModules(result?.data);
+      setModules(normalized);
+      setGlobalNotice((current) =>
+        current.startsWith('Module loading error:') ? '' : current
+      );
+      return { success: true, data: normalized };
     } catch (error) {
-      setGlobalNotice(error?.message || 'Could not load learning modules.');
+      if (requestId !== modulesRequestRef.current || !mountedRef.current) {
+        return { success: false, stale: true };
+      }
+
+      const message = error?.message || 'Could not load learning modules.';
+      setGlobalNotice(`Module loading error: ${message}`);
       setModules([]);
+      return { success: false, message };
     } finally {
-      setModulesLoading(false);
+      if (requestId === modulesRequestRef.current && mountedRef.current) {
+        setModulesLoading(false);
+      }
     }
   }, [profile]);
 
@@ -143,39 +293,27 @@ export default function App() {
     if (profile) {
       refreshModules();
     } else {
+      modulesRequestRef.current += 1;
       setModules([]);
+      setModulesLoading(false);
     }
   }, [profile, refreshModules]);
 
   useEffect(() => {
     let alive = true;
 
-    const start = async () => {
-      if (!supabase) {
-        if (alive) setLoading(false);
-        return;
-      }
+    if (!supabase) {
+      setLoading(false);
+      return undefined;
+    }
 
-      await refreshOwnerStatus();
-
-      const {
-        data: { session: currentSession }
-      } = await supabase.auth.getSession();
-
-      if (currentSession && alive) {
-        await fetchProfile(currentSession);
-      }
-
-      if (alive) setLoading(false);
-    };
-
-    start();
-
-    const { data: listener } = supabase?.auth.onAuthStateChange(
+    const { data: authListener } = supabase.auth.onAuthStateChange(
       (event, nextSession) => {
         if (!alive) return;
 
         if (event === 'PASSWORD_RECOVERY') {
+          recoveryModeRef.current = true;
+          profileRequestRef.current += 1;
           setPasswordRecovery(true);
           setRecoveryComplete(false);
           setRecoveryError('');
@@ -186,30 +324,84 @@ export default function App() {
           return;
         }
 
-        setSession(nextSession);
-
-        if (nextSession) {
-          setTimeout(() => {
-            if (alive) fetchProfile(nextSession);
-          }, 0);
-        } else {
+        if (!nextSession || event === 'SIGNED_OUT') {
+          profileRequestRef.current += 1;
+          setSession(null);
           setProfile(null);
           setStudents([]);
           setModules([]);
+          setSavedScores([]);
+          setEditingTopic(false);
+          return;
         }
+
+        setSession(nextSession);
+
+        // INITIAL_SESSION is loaded by start(). SIGNED_IN is loaded by handleLogin().
+        // This avoids firing duplicate profile requests for our normal login flow.
+        if (
+          event !== 'INITIAL_SESSION' &&
+          event !== 'SIGNED_IN' &&
+          event !== 'TOKEN_REFRESHED' &&
+          event !== 'USER_UPDATED'
+        ) {
+          return;
+        }
+
+        if (event === 'USER_UPDATED' && recoveryModeRef.current) return;
+        if (event === 'SIGNED_IN' && loginInProgressRef.current) return;
+        if (event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') return;
+
+        setProfile(null);
+        setStudents([]);
+        setSavedScores([]);
+        setTimeout(() => {
+          if (alive && !recoveryModeRef.current) {
+            fetchProfile(nextSession);
+          }
+        }, 0);
       }
-    ) || { data: { subscription: null } };
+    );
+
+    const start = async () => {
+      try {
+        await refreshOwnerStatus();
+
+        const { data, error } = await supabase.auth.getSession();
+        if (error) throw error;
+
+        if (!alive) return;
+
+        if (data?.session && !recoveryModeRef.current) {
+          await fetchProfile(data.session);
+        } else if (!data?.session && !recoveryModeRef.current) {
+          setSession(null);
+          setProfile(null);
+        }
+      } catch (error) {
+        if (alive) {
+          setGlobalNotice(
+            `Could not initialise authentication: ${error?.message || 'Unknown error.'}`
+          );
+        }
+      } finally {
+        if (alive) setLoading(false);
+      }
+    };
+
+    start();
 
     return () => {
       alive = false;
-      listener?.subscription?.unsubscribe();
+      profileRequestRef.current += 1;
+      authListener?.subscription?.unsubscribe();
     };
   }, [fetchProfile, refreshOwnerStatus]);
 
   useEffect(() => {
-    if (!profile) return;
+    if (!profile) return undefined;
 
-    const ctx = gsap.context(() => {
+    const context = gsap.context(() => {
       gsap.fromTo(
         '.animate-in',
         { y: 18, opacity: 0 },
@@ -224,22 +416,25 @@ export default function App() {
       );
     });
 
-    return () => ctx.revert();
+    return () => context.revert();
   }, [page, selectedCategory, selectedTopic, profile]);
 
-  const handlePasswordResetRequest = async ({ email }) => {
+  // Do not leave the topic editor open when the user changes topic or leaves the page.
+  useEffect(() => {
+    setEditingTopic(false);
+  }, [page, selectedTopic?.id, selectedTopic?.title, profile?.id]);
+
+  const handlePasswordResetRequest = async ({ email } = {}) => {
     if (!supabase) {
       throw new Error('Authentication service is not configured.');
     }
 
     const cleanEmail = String(email || '').trim().toLowerCase();
-
     if (!cleanEmail) {
       throw new Error('Please enter your registered email address.');
     }
 
     setBusy(true);
-
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(
         cleanEmail,
@@ -258,7 +453,6 @@ export default function App() {
 
   const handleNewPasswordSubmit = async (event) => {
     event.preventDefault();
-
     setRecoveryError('');
     setRecoverySuccess('');
 
@@ -278,12 +472,8 @@ export default function App() {
     }
 
     setRecoveryBusy(true);
-
     try {
-      const { error } = await supabase.auth.updateUser({
-        password: newPassword
-      });
-
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
       if (error) throw error;
 
       setRecoverySuccess('Your password has been changed successfully.');
@@ -291,7 +481,12 @@ export default function App() {
       setNewPassword('');
       setConfirmNewPassword('');
 
-      await supabase.auth.signOut();
+      // Sign-out is attempted after a successful password change; a sign-out
+      // failure must not incorrectly report that the password update failed.
+      const { error: signOutError } = await supabase.auth.signOut();
+      if (signOutError) {
+        setGlobalNotice(`Password updated, but sign-out reported an error: ${signOutError.message}`);
+      }
     } catch (error) {
       setRecoveryError(
         error?.message || 'Could not update your password. Please try again.'
@@ -301,9 +496,17 @@ export default function App() {
     }
   };
 
-  const returnToStudentLogin = async () => {
-    if (supabase) await supabase.auth.signOut();
+  const returnToLogin = async () => {
+    if (supabase) {
+      try {
+        const { error } = await supabase.auth.signOut();
+        if (error) throw error;
+      } catch (error) {
+        setGlobalNotice(error?.message || 'Could not complete sign-out.');
+      }
+    }
 
+    recoveryModeRef.current = false;
     setPasswordRecovery(false);
     setRecoveryComplete(false);
     setNewPassword('');
@@ -315,8 +518,11 @@ export default function App() {
   };
 
   const handleStudentRegister = async (payload) => {
-    setBusy(true);
+    if (!supabase) {
+      throw new Error('Authentication service is not configured.');
+    }
 
+    setBusy(true);
     try {
       const { data, error } = await supabase.functions.invoke(
         'register-student',
@@ -326,8 +532,11 @@ export default function App() {
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
 
+      const username = String(payload?.username || '').trim();
       return {
-        message: `Student ID ${payload.username} has been created. Return to Student Login to sign in.`
+        message: username
+          ? `Student ID ${username} has been created. Return to Student Login to sign in.`
+          : 'Student account has been created. Return to Student Login to sign in.'
       };
     } finally {
       setBusy(false);
@@ -335,8 +544,11 @@ export default function App() {
   };
 
   const handleOwnerClaim = async (payload) => {
-    setBusy(true);
+    if (!supabase) {
+      throw new Error('Authentication service is not configured.');
+    }
 
+    setBusy(true);
     try {
       const { data, error } = await supabase.functions.invoke(
         'claim-owner',
@@ -346,6 +558,7 @@ export default function App() {
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
 
+      setOwnerClaimed(true);
       await refreshOwnerStatus();
 
       return {
@@ -361,8 +574,20 @@ export default function App() {
     password,
     captchaToken,
     expectedRole
-  }) => {
+  } = {}) => {
+    if (!supabase) {
+      throw new Error('Authentication service is not configured.');
+    }
+
+    if (!['owner', 'student'].includes(expectedRole)) {
+      throw new Error('The requested login type is invalid.');
+    }
+
     setBusy(true);
+    loginInProgressRef.current = true;
+    setProfile(null);
+    setStudents([]);
+    setSavedScores([]);
 
     try {
       const { data, error } = await supabase.functions.invoke('login', {
@@ -380,144 +605,271 @@ export default function App() {
         );
       }
 
-      const { error: sessionError } = await supabase.auth.setSession({
-        access_token: data.session.access_token,
-        refresh_token: data.session.refresh_token
+      const accessToken = data?.session?.access_token;
+      const refreshToken = data?.session?.refresh_token;
+      if (!accessToken || !refreshToken) {
+        throw new Error('The login service returned an incomplete session. Please try again.');
+      }
+
+      const { data: sessionData, error: sessionError } = await supabase.auth.setSession({
+        access_token: accessToken,
+        refresh_token: refreshToken
       });
 
       if (sessionError) throw sessionError;
+      if (!sessionData?.session?.user?.id) {
+        throw new Error('The authentication session could not be established.');
+      }
 
-      await fetchProfile({
-        user: data.user,
-        ...data.session
-      });
+      const profileResult = await fetchProfile(sessionData.session);
+      if (!profileResult.success) {
+        throw new Error(profileResult.message || 'Could not load your account profile.');
+      }
 
+      if (profileResult.profile.role !== expectedRole) {
+        await supabase.auth.signOut();
+        throw new Error(
+          expectedRole === 'owner'
+            ? 'This account does not have owner access.'
+            : 'This account does not have student access.'
+        );
+      }
+
+      recoveryModeRef.current = false;
+      setPasswordRecovery(false);
       setPage('home');
+      setSelectedCategory(null);
+      setSelectedTopic(null);
       setGlobalNotice('');
-
       return {};
     } finally {
+      loginInProgressRef.current = false;
       setBusy(false);
     }
   };
 
   const loadStudents = useCallback(async () => {
-    if (!supabase || profile?.role !== 'owner') return;
-
-    setStudentLoading(true);
-
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('id, username, role, is_active, created_at')
-      .order('created_at', { ascending: false });
-
-    if (error) {
-      setGlobalNotice(error.message);
-    } else {
-      setStudents(data || []);
+    if (!supabase || profile?.role !== 'owner') {
+      setStudents([]);
+      setStudentLoading(false);
+      return;
     }
 
-    setStudentLoading(false);
+    const requestId = ++studentsRequestRef.current;
+    setStudentLoading(true);
+
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('id, username, role, is_active, created_at')
+        .order('created_at', { ascending: false });
+
+      if (requestId !== studentsRequestRef.current || !mountedRef.current) return;
+
+      if (error) {
+        setGlobalNotice(`Could not load student accounts: ${error.message}`);
+        return;
+      }
+
+      setStudents(Array.isArray(data) ? data.filter((student) => student && typeof student === 'object') : []);
+    } catch (error) {
+      if (requestId === studentsRequestRef.current && mountedRef.current) {
+        setGlobalNotice(`Could not load student accounts: ${error?.message || 'Unknown error.'}`);
+      }
+    } finally {
+      if (requestId === studentsRequestRef.current && mountedRef.current) {
+        setStudentLoading(false);
+      }
+    }
   }, [profile]);
 
   const loadScores = useCallback(async () => {
-    if (!supabase || !profile) return;
+    if (!supabase || !profile?.id) {
+      setSavedScores([]);
+      setScoresLoading(false);
+      return;
+    }
 
-    const { data } = await supabase
-      .from('practice_results')
-      .select('id, quiz_id, score, total, created_at')
-      .eq('student_id', profile.id)
-      .order('created_at', { ascending: false })
-      .limit(8);
+    const requestId = ++scoresRequestRef.current;
+    setScoresLoading(true);
 
-    setSavedScores(data || []);
+    try {
+      const { data, error } = await supabase
+        .from('practice_results')
+        .select('id, quiz_id, score, total, created_at')
+        .eq('student_id', profile.id)
+        .order('created_at', { ascending: false })
+        .limit(8);
+
+      if (requestId !== scoresRequestRef.current || !mountedRef.current) return;
+
+      if (error) {
+        setGlobalNotice(`Could not load saved practice results: ${error.message}`);
+        return;
+      }
+
+      setSavedScores(Array.isArray(data) ? data : []);
+    } catch (error) {
+      if (requestId === scoresRequestRef.current && mountedRef.current) {
+        setGlobalNotice(`Could not load saved practice results: ${error?.message || 'Unknown error.'}`);
+      }
+    } finally {
+      if (requestId === scoresRequestRef.current && mountedRef.current) {
+        setScoresLoading(false);
+      }
+    }
   }, [profile]);
 
   useEffect(() => {
-    if (page === 'students' && profile?.role === 'owner') {
+    if (!profile) return;
+
+    if (page === 'students' && profile.role === 'owner') {
       loadStudents();
     }
 
-    if (profile && page === 'home') {
+    if (page === 'home') {
       loadScores();
     }
   }, [page, profile, loadStudents, loadScores]);
 
   const toggleStudent = async (student) => {
-    if (!supabase || profile?.role !== 'owner' || student.role === 'owner') {
+    if (
+      !supabase ||
+      profile?.role !== 'owner' ||
+      !student?.id ||
+      student.role === 'owner' ||
+      studentUpdateLocksRef.current.has(student.id)
+    ) {
       return;
     }
 
-    const { error } = await supabase
-      .from('profiles')
-      .update({ is_active: !student.is_active })
-      .eq('id', student.id);
+    const studentId = student.id;
+    const nextStatus = !student.is_active;
+    studentUpdateLocksRef.current.add(studentId);
+    setUpdatingStudentIds((current) => [...current, studentId]);
 
-    if (error) {
-      setGlobalNotice(error.message);
-    } else {
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .update({ is_active: nextStatus })
+        .eq('id', studentId)
+        .eq('role', 'student')
+        .select('id, is_active')
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!data) {
+        throw new Error('The account was not updated. Check your owner permissions and refresh the list.');
+      }
+
       setStudents((list) =>
         list.map((item) =>
-          item.id === student.id
-            ? { ...item, is_active: !student.is_active }
+          item.id === studentId
+            ? { ...item, is_active: data.is_active }
             : item
         )
       );
+      setGlobalNotice('');
+    } catch (error) {
+      setGlobalNotice(`Could not update student account: ${error?.message || 'Unknown error.'}`);
+    } finally {
+      studentUpdateLocksRef.current.delete(studentId);
+      setUpdatingStudentIds((current) => current.filter((id) => id !== studentId));
     }
   };
 
   const logout = async () => {
-    await supabase?.auth.signOut();
-    setSelectedCategory(null);
-    setSelectedTopic(null);
-    setModules([]);
-    setPage('home');
+    try {
+      if (supabase) {
+        const { error } = await supabase.auth.signOut();
+        if (error) throw error;
+      }
+
+      profileRequestRef.current += 1;
+      modulesRequestRef.current += 1;
+      studentsRequestRef.current += 1;
+      scoresRequestRef.current += 1;
+      setSession(null);
+      setProfile(null);
+      setSelectedCategory(null);
+      setSelectedTopic(null);
+      setModules([]);
+      setStudents([]);
+      setSavedScores([]);
+      setQuizAnswers({});
+      setQuizSubmitted(false);
+      setQuizResult(null);
+      setSearch('');
+      setEditingTopic(false);
+      setMobileNav(false);
+      setPage('home');
+      setGlobalNotice('');
+    } catch (error) {
+      setGlobalNotice(`Could not sign out: ${error?.message || 'Unknown error.'}`);
+    }
   };
 
   const startCategory = (category) => {
     setSelectedCategory(category);
     setSelectedTopic(null);
+    setEditingTopic(false);
     setPage('learn');
     setSearch('');
   };
 
   const openTopic = (topic) => {
     setSelectedTopic(topic);
+    setEditingTopic(false);
     setPage('topic');
   };
 
-  const backFromTopic = () => setPage('learn');
+  const backFromTopic = () => {
+    setEditingTopic(false);
+    setPage('learn');
+  };
 
   const saveQuiz = async (score) => {
+    if (quizSaveLockRef.current) return;
+
+    quizSaveLockRef.current = true;
     setQuizSaving(true);
 
-    let message = '';
+    let message = 'Your result could not be saved.';
 
-    if (supabase && profile) {
-      const { error } = await supabase
-        .from('practice_results')
-        .insert({
-          student_id: profile.id,
-          quiz_id: starterExam.id,
-          score,
-          total: starterExam.questions.length,
-          answers: quizAnswers
-        });
-
-      if (error) {
-        message = `Your result is shown, but could not be saved: ${error.message}`;
+    try {
+      if (!supabase || !profile?.id) {
+        message = 'Your result is displayed, but it was not saved because you are not signed in.';
+      } else if (starterQuestions.length === 0) {
+        message = 'Your result is displayed, but the quiz has no valid questions to save.';
       } else {
-        message = 'Your practice result has been saved to your account.';
+        const { error } = await supabase
+          .from('practice_results')
+          .insert({
+            student_id: profile.id,
+            quiz_id: starterExam.id,
+            score,
+            total: starterQuestions.length,
+            answers: quizAnswers
+          });
+
+        if (error) {
+          message = `Your result is shown, but could not be saved: ${error.message}`;
+        } else {
+          message = 'Your practice result has been saved to your account.';
+        }
       }
+    } catch (error) {
+      message = `Your result is shown, but could not be saved: ${error?.message || 'Unknown error.'}`;
+    } finally {
+      setQuizResult({
+        score,
+        total: starterQuestions.length,
+        message
+      });
+      setQuizSaving(false);
+      quizSaveLockRef.current = false;
     }
 
-    setQuizResult({
-      score,
-      total: starterExam.questions.length,
-      message
-    });
-
-    setQuizSaving(false);
     await loadScores();
   };
 
@@ -530,30 +882,38 @@ export default function App() {
 
   const filteredCategories = useMemo(() => {
     const query = search.trim().toLowerCase();
-
     if (!query) return modules;
 
-    return modules.filter((category) =>
-      `${category.title} ${category.description || ''} ${category.topics
-        .map((topic) => topic.title)
-        .join(' ')}`
-        .toLowerCase()
-        .includes(query)
-    );
+    return modules.filter((category) => {
+      const topicText = category.topics
+        .map((topic) => String(topic.title || ''))
+        .join(' ');
+      const searchableText = `${category.title} ${category.description} ${topicText}`;
+      return searchableText.toLowerCase().includes(query);
+    });
   }, [search, modules]);
 
-  const currentCategory =
-    modules.find((item) => item.id === selectedCategory?.id) ||
-    selectedCategory;
+  const currentCategory = useMemo(() => {
+    if (!selectedCategory) return null;
 
-  const currentTopic =
-    currentCategory?.topics?.find(
-      (item) => item.id && item.id === selectedTopic?.id
-    ) ||
-    currentCategory?.topics?.find(
-      (item) => item.title === selectedTopic?.title
-    ) ||
-    selectedTopic;
+    return modules.find((item) => {
+      if (selectedCategory.id != null && item.id != null) {
+        return String(item.id) === String(selectedCategory.id);
+      }
+      return item.title === selectedCategory.title;
+    }) || null;
+  }, [modules, selectedCategory]);
+
+  const currentTopic = useMemo(() => {
+    if (!currentCategory || !selectedTopic) return null;
+
+    return currentCategory.topics.find((item) => {
+      if (selectedTopic.id != null && item.id != null) {
+        return String(item.id) === String(selectedTopic.id);
+      }
+      return item.title === selectedTopic.title;
+    }) || null;
+  }, [currentCategory, selectedTopic]);
 
   const topicModelVariant =
     currentCategory?.id === 'theory'
@@ -608,9 +968,7 @@ export default function App() {
               marginBottom: '22px'
             }}
           >
-            {recoveryComplete
-              ? <Check size={25} />
-              : <LockKeyhole size={25} />}
+            {recoveryComplete ? <Check size={25} /> : <LockKeyhole size={25} />}
           </div>
 
           <div
@@ -637,11 +995,12 @@ export default function App() {
 
           {!recoveryComplete && (
             <form onSubmit={handleNewPasswordSubmit}>
-              <label style={{ display: 'block', fontSize: '13px', marginBottom: '8px' }}>
+              <label htmlFor="recovery-new-password" style={{ display: 'block', fontSize: '13px', marginBottom: '8px' }}>
                 New password
               </label>
 
               <input
+                id="recovery-new-password"
                 type="password"
                 value={newPassword}
                 onChange={(event) => setNewPassword(event.target.value)}
@@ -663,11 +1022,12 @@ export default function App() {
                 }}
               />
 
-              <label style={{ display: 'block', fontSize: '13px', marginBottom: '8px' }}>
+              <label htmlFor="recovery-confirm-password" style={{ display: 'block', fontSize: '13px', marginBottom: '8px' }}>
                 Confirm new password
               </label>
 
               <input
+                id="recovery-confirm-password"
                 type="password"
                 value={confirmNewPassword}
                 onChange={(event) => setConfirmNewPassword(event.target.value)}
@@ -725,7 +1085,7 @@ export default function App() {
           {recoveryComplete && (
             <button
               type="button"
-              onClick={returnToStudentLogin}
+              onClick={returnToLogin}
               style={{
                 width: '100%',
                 padding: '14px',
@@ -739,7 +1099,7 @@ export default function App() {
                 cursor: 'pointer'
               }}
             >
-              Back to Student Login
+              Back to Login
             </button>
           )}
         </div>
@@ -770,15 +1130,21 @@ export default function App() {
             <strong>MAGNETRA</strong>
             <small>ENGINEERING ACADEMY</small>
           </span>
-          <button className="mobile-close" onClick={() => setMobileNav(false)}>
+          <button
+            type="button"
+            className="mobile-close"
+            onClick={() => setMobileNav(false)}
+            aria-label="Close navigation"
+          >
             <X size={18} />
           </button>
         </div>
 
         <div className="sidebar-label">WORKSPACE</div>
 
-        <nav className="side-nav">
+        <nav className="side-nav" aria-label="Main navigation">
           <button
+            type="button"
             className={page === 'home' ? 'active' : ''}
             onClick={() => {
               setPage('home');
@@ -789,6 +1155,7 @@ export default function App() {
           </button>
 
           <button
+            type="button"
             className={page === 'transformerx' ? 'active' : ''}
             onClick={() => {
               setPage('transformerx');
@@ -799,11 +1166,13 @@ export default function App() {
           </button>
 
           <button
+            type="button"
             className={page === 'learn' || page === 'topic' ? 'active' : ''}
             onClick={() => {
               setPage('learn');
               setSelectedCategory(null);
               setSelectedTopic(null);
+              setEditingTopic(false);
               setMobileNav(false);
             }}
           >
@@ -811,6 +1180,7 @@ export default function App() {
           </button>
 
           <button
+            type="button"
             className={page === 'exams' ? 'active' : ''}
             onClick={() => {
               startQuiz();
@@ -821,6 +1191,7 @@ export default function App() {
           </button>
 
           <button
+            type="button"
             className={page === 'practical' ? 'active' : ''}
             onClick={() => {
               setPage('practical');
@@ -831,6 +1202,7 @@ export default function App() {
           </button>
 
           <button
+            type="button"
             className={page === 'notes' ? 'active' : ''}
             onClick={() => {
               setPage('notes');
@@ -845,6 +1217,7 @@ export default function App() {
               <div className="sidebar-label owner-label">OWNER CONTROL</div>
 
               <button
+                type="button"
                 className={page === 'modules' ? 'active' : ''}
                 onClick={() => {
                   setPage('modules');
@@ -855,6 +1228,7 @@ export default function App() {
               </button>
 
               <button
+                type="button"
                 className={page === 'students' ? 'active' : ''}
                 onClick={() => {
                   setPage('students');
@@ -865,6 +1239,7 @@ export default function App() {
               </button>
 
               <button
+                type="button"
                 className={page === 'owner-info' ? 'active' : ''}
                 onClick={() => {
                   setPage('owner-info');
@@ -882,8 +1257,11 @@ export default function App() {
           <b>Keep exploring.</b>
           <p>Build strong fundamentals, one concept at a time.</p>
           <button
+            type="button"
             onClick={() => {
               setPage('learn');
+              setSelectedCategory(null);
+              setSelectedTopic(null);
               setMobileNav(false);
             }}
           >
@@ -901,7 +1279,7 @@ export default function App() {
               {profile.role === 'owner' ? 'Platform owner' : 'Student account'}
             </span>
           </div>
-          <button title="Sign out" onClick={logout}>
+          <button type="button" title="Sign out" aria-label="Sign out" onClick={logout}>
             <LogOut size={17} />
           </button>
         </div>
@@ -909,6 +1287,7 @@ export default function App() {
 
       {mobileNav && (
         <button
+          type="button"
           className="nav-scrim"
           onClick={() => setMobileNav(false)}
           aria-label="Close navigation"
@@ -917,7 +1296,12 @@ export default function App() {
 
       <main className="main-area">
         <header className="main-topbar">
-          <button className="mobile-menu" onClick={() => setMobileNav(true)}>
+          <button
+            type="button"
+            className="mobile-menu"
+            onClick={() => setMobileNav(true)}
+            aria-label="Open navigation"
+          >
             <Menu size={20} />
           </button>
 
@@ -928,9 +1312,9 @@ export default function App() {
               {page === 'transformerx'
                 ? 'Transformer Calculation'
                 : page === 'topic'
-                  ? currentTopic?.title
+                  ? currentTopic?.title || 'Learning topic'
                   : page === 'learn'
-                    ? 'Learning modules'
+                    ? currentCategory?.title || 'Learning modules'
                     : page === 'exams'
                       ? 'Practice exam'
                       : page === 'practical'
@@ -956,9 +1340,9 @@ export default function App() {
         </header>
 
         {globalNotice && (
-          <div className="global-notice">
+          <div className="global-notice" role="alert">
             <span>{globalNotice}</span>
-            <button onClick={() => setGlobalNotice('')}>
+            <button type="button" onClick={() => setGlobalNotice('')} aria-label="Dismiss notice">
               <X size={15} />
             </button>
           </div>
@@ -978,7 +1362,7 @@ export default function App() {
                   <span>
                     {profile.role === 'owner'
                       ? 'Build the future.'
-                      : profile.username + '.'}
+                      : `${profile.username}.`}
                   </span>
                 </h1>
                 <p>
@@ -1012,6 +1396,7 @@ export default function App() {
                   components.
                 </p>
                 <button
+                  type="button"
                   className="primary-button"
                   onClick={() => modules[0] && startCategory(modules[0])}
                   disabled={!modules.length}
@@ -1042,10 +1427,12 @@ export default function App() {
                 <p>Explore the published learning modules.</p>
               </div>
               <button
+                type="button"
                 className="text-button"
                 onClick={() => {
                   setPage('learn');
                   setSelectedCategory(null);
+                  setSelectedTopic(null);
                 }}
               >
                 View all modules <ArrowRight size={15} />
@@ -1060,24 +1447,25 @@ export default function App() {
               </div>
             ) : (
               <section className="category-grid">
-                {modules.map((category) => {
+                {modules.map((category, index) => {
                   const Icon = categoryIcons[category.icon] || BookOpen;
 
                   return (
                     <button
+                      type="button"
                       className={`category-card ${category.color || 'blue'} animate-in`}
-                      key={category.id}
+                      key={category.id ?? `${category.title}-${index}`}
                       onClick={() => startCategory(category)}
                     >
                       <div className="card-topline">
                         <span className="card-icon"><Icon size={19} /></span>
-                        <span className="card-number">{category.number}</span>
+                        <span className="card-number">{category.number ?? ''}</span>
                       </div>
                       <h3>{category.title}</h3>
                       <p>{category.short || category.description}</p>
                       <div className="card-foot">
                         <span>{category.topics.length} learning topics</span>
-                        <span className="arrow-circle"><ArrowUpRightIcon /></span>
+                        <span className="arrow-circle"><ArrowRight size={16} /></span>
                       </div>
                     </button>
                   );
@@ -1132,6 +1520,8 @@ export default function App() {
               <iframe
                 src="https://ravirajmahajan23-maker.github.io/transformerx/"
                 title="Transformer Calculation"
+                loading="lazy"
+                referrerPolicy="strict-origin-when-cross-origin"
                 style={{
                   width: '100%',
                   height: '100%',
@@ -1162,6 +1552,7 @@ export default function App() {
                 <div className="search-bar animate-in">
                   <Search size={17} />
                   <input
+                    aria-label="Search modules and topics"
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
                     placeholder="Search modules and topics..."
@@ -1175,24 +1566,25 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="category-grid learn-grid">
-                    {filteredCategories.map((category) => {
+                    {filteredCategories.map((category, index) => {
                       const Icon = categoryIcons[category.icon] || BookOpen;
 
                       return (
                         <button
+                          type="button"
                           className={`category-card ${category.color || 'blue'} animate-in`}
-                          key={category.id}
+                          key={category.id ?? `${category.title}-${index}`}
                           onClick={() => startCategory(category)}
                         >
                           <div className="card-topline">
                             <span className="card-icon"><Icon size={19} /></span>
-                            <span className="card-number">{category.number}</span>
+                            <span className="card-number">{category.number ?? ''}</span>
                           </div>
                           <h3>{category.title}</h3>
                           <p>{category.description || category.short}</p>
                           <div className="card-foot">
                             <span>{category.topics.length} topics</span>
-                            <span className="arrow-circle"><ArrowUpRightIcon /></span>
+                            <span className="arrow-circle"><ArrowRight size={16} /></span>
                           </div>
                         </button>
                       );
@@ -1203,10 +1595,12 @@ export default function App() {
             ) : (
               <>
                 <button
+                  type="button"
                   className="back-link animate-in"
                   onClick={() => {
                     setSelectedCategory(null);
                     setSelectedTopic(null);
+                    setSearch('');
                   }}
                 >
                   <ArrowLeft size={15} /> All learning modules
@@ -1215,7 +1609,7 @@ export default function App() {
                 <div className="module-banner animate-in">
                   <div>
                     <span className="module-tag">
-                      MODULE {currentCategory.number}
+                      MODULE {currentCategory.number ?? ''}
                     </span>
                     <h2>{currentCategory.title}</h2>
                     <p>{currentCategory.description || currentCategory.short}</p>
@@ -1226,65 +1620,72 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="topic-list">
-                  {currentCategory.topics.map((topic, index) => (
-                    <button
-                      className="topic-row animate-in"
-                      key={topic.id || topic.title}
-                      onClick={() => openTopic(topic)}
-                    >
-                      <span className="topic-index">
-                        {String(index + 1).padStart(2, '0')}
-                      </span>
-                      <span className="topic-row-main">
-                        <b>{topic.title}</b>
-                        <small>{topic.definition}</small>
-                      </span>
-                      <span className="topic-open"><ArrowRight size={17} /></span>
-                    </button>
-                  ))}
-                </div>
+                {currentCategory.topics.length === 0 ? (
+                  <div className="empty-state">This module does not contain any topics yet.</div>
+                ) : (
+                  <div className="topic-list">
+                    {currentCategory.topics.map((topic, index) => (
+                      <button
+                        type="button"
+                        className="topic-row animate-in"
+                        key={topic.id ?? `${topic.title}-${index}`}
+                        onClick={() => openTopic(topic)}
+                      >
+                        <span className="topic-index">
+                          {String(index + 1).padStart(2, '0')}
+                        </span>
+                        <span className="topic-row-main">
+                          <b>{topic.title || 'Untitled topic'}</b>
+                          <small>{topic.definition || ''}</small>
+                        </span>
+                        <span className="topic-open"><ArrowRight size={17} /></span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </>
             )}
           </section>
         )}
 
-        {page === 'topic' && currentTopic && (
+        {page === 'topic' && currentTopic && currentCategory && (
           <section className="page-content topic-page">
-            <button className="back-link animate-in" onClick={backFromTopic}>
-              <ArrowLeft size={15} /> Back to {currentCategory?.title || 'modules'}
+            <button type="button" className="back-link animate-in" onClick={backFromTopic}>
+              <ArrowLeft size={15} /> Back to {currentCategory.title || 'modules'}
             </button>
-{profile.role === 'owner' && (
-  <button
-    type="button"
-    className="primary-button"
-    onClick={() => setEditingTopic((value) => !value)}
-    style={{ margin: '14px 0' }}
-  >
-    {editingTopic ? <X size={16} /> : <Save size={16} />}
-    {editingTopic ? 'Close editor' : 'Edit this topic'}
-  </button>
-)}
 
-{profile.role === 'owner' && editingTopic && (
-  <TopicEditor
-    module={currentCategory}
-    topic={currentTopic}
-    isOwner={profile.role === 'owner'}
-    onCancel={() => setEditingTopic(false)}
-    onSaved={async () => {
-      await refreshModules();
-      setEditingTopic(false);
-    }}
-  />
-)}
+            {profile.role === 'owner' && (
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() => setEditingTopic((value) => !value)}
+                style={{ margin: '14px 0' }}
+              >
+                {editingTopic ? <X size={16} /> : <Save size={16} />}
+                {editingTopic ? 'Close editor' : 'Edit this topic'}
+              </button>
+            )}
+
+            {profile.role === 'owner' && editingTopic && (
+              <TopicEditor
+                module={currentCategory}
+                topic={currentTopic}
+                isOwner
+                onCancel={() => setEditingTopic(false)}
+                onSaved={async () => {
+                  await refreshModules();
+                  setEditingTopic(false);
+                }}
+              />
+            )}
+
             <div className="topic-header animate-in">
               <div className="eyebrow">
-                {currentCategory?.title?.toUpperCase() || 'LEARNING TOPIC'}
+                {currentCategory.title?.toUpperCase() || 'LEARNING TOPIC'}
               </div>
-              <h1>{currentTopic.title}</h1>
-              <p>{currentTopic.definition}</p>
-              {Number(currentTopic.points) > 0 && (
+              <h1>{currentTopic.title || 'Untitled topic'}</h1>
+              <p>{currentTopic.definition || ''}</p>
+              {Number.isFinite(Number(currentTopic.points)) && Number(currentTopic.points) > 0 && (
                 <span className="module-tag">
                   {currentTopic.points} POINTS
                 </span>
@@ -1336,80 +1737,89 @@ export default function App() {
               </div>
             </div>
 
-           {(currentTopic.figure?.src?.trim() ||
-  currentTopic.images?.some((image) => image.src?.trim())) && (
+            {(
+              hasUsableImageSource(currentTopic.figure?.src) ||
+              (Array.isArray(currentTopic.images) && currentTopic.images.some((image) =>
+                image && hasUsableImageSource(image.src)
+              ))
+            ) && (
               <section className="topic-figure-panel animate-in">
-              {currentTopic.figure?.src?.trim() && (
+                {currentTopic.figure && hasUsableImageSource(currentTopic.figure.src) && (
                   <>
                     <div className="topic-figure-heading">
                       <span className="module-tag">TECHNICAL DIAGRAM</span>
-                      <h3>{currentTopic.figure.title}</h3>
-                      <p>{currentTopic.figure.caption}</p>
+                      <h3>{currentTopic.figure.title || 'Technical diagram'}</h3>
+                      <p>{currentTopic.figure.caption || ''}</p>
                     </div>
                     <div className="topic-figure-image">
                       <img
-                        src={currentTopic.figure.src}
-                        alt={currentTopic.figure.title || currentTopic.title}
+                        src={currentTopic.figure.src.trim()}
+                        alt={currentTopic.figure.title || currentTopic.title || 'Technical diagram'}
                         loading="lazy"
+                        onError={(event) => {
+                          event.currentTarget.style.display = 'none';
+                        }}
                       />
                     </div>
                   </>
                 )}
 
-{currentTopic.images
-  ?.filter((image) => image.src?.trim())
-  .map((image, index) => (
-                  <div className="topic-figure-image" key={`${image.src}-${index}`}>
-                    {image.title && <h3>{image.title}</h3>}
-                    <img
-                      src={image.src}
-                      alt={image.title || currentTopic.title}
-                      loading="lazy"
-                    />
-                    {image.caption && <p>{image.caption}</p>}
-                  </div>
-                ))}
+                {Array.isArray(currentTopic.images) && currentTopic.images
+                  .filter((image) => image && hasUsableImageSource(image.src))
+                  .map((image, index) => (
+                    <div className="topic-figure-image" key={image.id ?? `${image.src}-${index}`}>
+                      {image.title && <h3>{image.title}</h3>}
+                      <img
+                        src={image.src.trim()}
+                        alt={image.title || currentTopic.title || 'Topic image'}
+                        loading="lazy"
+                        onError={(event) => {
+                          event.currentTarget.style.display = 'none';
+                        }}
+                      />
+                      {image.caption && <p>{image.caption}</p>}
+                    </div>
+                  ))}
               </section>
             )}
 
-           <div className="topic-content-grid">
-  {getTopicSections(currentTopic).map((section, index) => {
-    const content = section.content;
-    const isList =
-      section.type === 'list' || Array.isArray(content);
+            <div className="topic-content-grid">
+              {getTopicSections(currentTopic).map((section, index) => {
+                const content = section.content;
+                const isList = section.type === 'list' || Array.isArray(content);
+                const listItems = (Array.isArray(content) ? content : [content])
+                  .filter((item) => item !== null && item !== undefined && String(item).trim());
 
-    return (
-      <div
-        className={`info-card animate-in ${
-          isList && Array.isArray(content) && content.length > 4
-            ? 'wide'
-            : ''
-        }`}
-        key={section.id || `${section.title}-${index}`}
-      >
-        <div className="info-card-heading">
-          <span>{String(index + 1).padStart(2, '0')}</span>
-          <h3>{section.title}</h3>
-        </div>
+                return (
+                  <div
+                    className={`info-card animate-in ${isList && listItems.length > 4 ? 'wide' : ''}`}
+                    key={`${section.id ?? section.title}-${index}`}
+                  >
+                    <div className="info-card-heading">
+                      <span>{String(index + 1).padStart(2, '0')}</span>
+                      <h3>{section.title}</h3>
+                    </div>
 
-        {isList ? (
-          <ul className="clean-list">
-            {(Array.isArray(content) ? content : [content])
-              .filter((item) => String(item).trim())
-              .map((item, itemIndex) => (
-                <li key={itemIndex}>
-                  <Check size={14} />
-                  {item}
-                </li>
-              ))}
-          </ul>
-        ) : (
-          <p>{content}</p>
-        )}
-      </div>
-    );
-  })}
-</div>
+                    {isList ? (
+                      <ul className="clean-list">
+                        {listItems.map((item, itemIndex) => (
+                          <li key={itemIndex}>
+                            <Check size={14} />
+                            {String(item)}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p>{String(content ?? '')}</p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {getTopicSections(currentTopic).length === 0 && (
+              <div className="empty-state">This topic does not have lesson content yet.</div>
+            )}
 
             <div className="topic-next-row animate-in">
               <div>
@@ -1417,26 +1827,44 @@ export default function App() {
                 <p>Continue to the next topic in this module.</p>
               </div>
               <button
+                type="button"
                 className="primary-button"
+                disabled={currentCategory.topics.length === 0}
                 onClick={() => {
-                  const index = currentCategory.topics.findIndex(
-                    (topic) =>
-                      (topic.id && topic.id === currentTopic.id) ||
-                      topic.title === currentTopic.title
-                  );
+                  const index = currentCategory.topics.findIndex((topic) => {
+                    if (currentTopic.id != null && topic.id != null) {
+                      return String(topic.id) === String(currentTopic.id);
+                    }
+                    return topic.title === currentTopic.title;
+                  });
 
                   if (index >= 0 && currentCategory.topics.length > 0) {
-                    openTopic(
-                      currentCategory.topics[
-                        (index + 1) % currentCategory.topics.length
-                      ]
-                    );
+                    openTopic(currentCategory.topics[(index + 1) % currentCategory.topics.length]);
                   }
                 }}
               >
                 Next topic <ArrowRight size={16} />
               </button>
             </div>
+          </section>
+        )}
+
+        {page === 'topic' && (!currentTopic || !currentCategory) && (
+          <section className="page-content">
+            <div className="empty-state">
+              This topic is no longer available. Return to the learning modules and select a topic again.
+            </div>
+            <button
+              type="button"
+              className="back-link"
+              onClick={() => {
+                setPage('learn');
+                setSelectedCategory(null);
+                setSelectedTopic(null);
+              }}
+            >
+              <ArrowLeft size={15} /> Back to learning modules
+            </button>
           </section>
         )}
 
@@ -1504,7 +1932,7 @@ export default function App() {
                 <span>ACTIVE STUDENTS</span>
                 <b>
                   {students.filter(
-                    (student) => student.role === 'student' && student.is_active
+                    (student) => student.role === 'student' && student.is_active === true
                   ).length}
                 </b>
               </div>
@@ -1512,7 +1940,7 @@ export default function App() {
                 <span>SUSPENDED</span>
                 <b>
                   {students.filter(
-                    (student) => student.role === 'student' && !student.is_active
+                    (student) => student.role === 'student' && student.is_active !== true
                   ).length}
                 </b>
               </div>
@@ -1524,8 +1952,8 @@ export default function App() {
                   <h3>Registered students</h3>
                   <p>Account status is stored in the database.</p>
                 </div>
-                <button className="outline-button" onClick={loadStudents}>
-                  Refresh list
+                <button type="button" className="outline-button" onClick={loadStudents} disabled={studentLoading}>
+                  {studentLoading ? 'Refreshing...' : 'Refresh list'}
                 </button>
               </div>
 
@@ -1549,27 +1977,35 @@ export default function App() {
                     <tbody>
                       {students
                         .filter((student) => student.role === 'student')
-                        .map((student) => (
-                          <tr key={student.id}>
-                            <td><b>{student.username}</b></td>
-                            <td>
-                              {new Date(student.created_at).toLocaleDateString('en-IN')}
-                            </td>
-                            <td>
-                              <span className={`status-pill ${student.is_active ? 'active' : 'inactive'}`}>
-                                {student.is_active ? 'Active' : 'Suspended'}
-                              </span>
-                            </td>
-                            <td>
-                              <button
-                                className="table-action"
-                                onClick={() => toggleStudent(student)}
-                              >
-                                {student.is_active ? 'Suspend' : 'Reactivate'}
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
+                        .map((student) => {
+                          const isUpdating = updatingStudentIds.includes(student.id);
+
+                          return (
+                            <tr key={student.id}>
+                              <td><b>{student.username || 'Unknown student'}</b></td>
+                              <td>{safeDate(student.created_at)}</td>
+                              <td>
+                                <span className={`status-pill ${student.is_active === true ? 'active' : 'inactive'}`}>
+                                  {student.is_active === true ? 'Active' : 'Suspended'}
+                                </span>
+                              </td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="table-action"
+                                  disabled={isUpdating}
+                                  onClick={() => toggleStudent(student)}
+                                >
+                                  {isUpdating
+                                    ? 'Updating...'
+                                    : student.is_active === true
+                                      ? 'Suspend'
+                                      : 'Reactivate'}
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
                     </tbody>
                   </table>
                 </div>
@@ -1637,48 +2073,6 @@ export default function App() {
   );
 }
 
-function ArrowUpRightIcon() {
-  return <ArrowRight size={16} />;
-}
-function getTopicSections(topic) {
-  if (Array.isArray(topic.sections) && topic.sections.length > 0) {
-    return topic.sections
-      .filter((section) => section.title?.trim())
-      .filter((section) => {
-        const content = section.content;
-        return Array.isArray(content)
-          ? content.some((item) => String(item).trim())
-          : String(content || '').trim();
-      });
-  }
-
-  return [
-    { title: 'Definition', type: 'text', content: topic.definition },
-    { title: 'Necessity / Purpose', type: 'text', content: topic.purpose },
-    { title: 'Construction', type: 'text', content: topic.construction },
-    { title: 'Working Principle', type: 'list', content: topic.working },
-    { title: 'Formula', type: 'text', content: topic.formula },
-    { title: 'Applications', type: 'list', content: topic.applications },
-    { title: 'Advantages', type: 'list', content: topic.advantages },
-    { title: 'Disadvantages', type: 'list', content: topic.disadvantages }
-  ].filter((section) => {
-    const content = section.content;
-    return Array.isArray(content)
-      ? content.length > 0
-      : String(content || '').trim().length > 0;
-  });
-}
-function InfoCard({ number, title, text }) {
-  return (
-    <div className="info-card animate-in">
-      <div className="info-card-heading">
-        <span>{number}</span><h3>{title}</h3>
-      </div>
-      <p>{text || 'This section will be expanded with verified lesson content.'}</p>
-    </div>
-  );
-}
-
 function PracticeExam({
   answers,
   setAnswers,
@@ -1689,14 +2083,27 @@ function PracticeExam({
   onSubmit,
   onReset
 }) {
-  const score = starterExam.questions.reduce(
+  const score = starterQuestions.reduce(
     (total, question, index) =>
-      total + (answers[index] === question.correct ? 1 : 0),
+      total + (Number.isInteger(answers[index]) && answers[index] === question.correct ? 1 : 0),
     0
   );
 
-  const allAnswered = starterExam.questions.every(
-    (_question, index) => answers[index] !== undefined
+  const allAnswered = starterQuestions.length > 0 && starterQuestions.every(
+    (question, index) => {
+      const answer = answers[index];
+      const options = Array.isArray(question.options) ? question.options : [];
+      return Number.isInteger(answer) && answer >= 0 && answer < options.length;
+    }
+  );
+
+  const answeredCount = starterQuestions.reduce(
+    (count, question, index) => {
+      const options = Array.isArray(question.options) ? question.options : [];
+      const answer = answers[index];
+      return count + (Number.isInteger(answer) && answer >= 0 && answer < options.length ? 1 : 0);
+    },
+    0
   );
 
   return (
@@ -1714,60 +2121,69 @@ function PracticeExam({
         <div className="exam-icon"><Award size={22} /></div>
         <div>
           <span className="module-tag">STARTER PRACTICE</span>
-          <h2>{starterExam.title}</h2>
-          <p>{starterExam.description}</p>
+          <h2>{starterExam?.title || 'Transformer fundamentals'}</h2>
+          <p>{starterExam?.description || ''}</p>
         </div>
         <div className="exam-meta">
-          <span><BookOpen size={14} />{starterExam.questions.length} questions</span>
+          <span><BookOpen size={14} />{starterQuestions.length} questions</span>
           <span><Clock3 size={14} />Self-paced</span>
         </div>
       </div>
 
-      {!result ? (
+      {starterQuestions.length === 0 ? (
+        <div className="empty-state">The practice quiz is not available yet.</div>
+      ) : !result ? (
         <div className="question-stack">
-          {starterExam.questions.map((question, index) => (
-            <div className="question-card animate-in" key={question.q}>
-              <div className="question-top">
-                <span>QUESTION {String(index + 1).padStart(2, '0')}</span>
-                <span>1 MARK</span>
+          {starterQuestions.map((question, index) => {
+            const options = Array.isArray(question.options) ? question.options : [];
+
+            return (
+              <div className="question-card animate-in" key={question.id ?? `question-${index}`}>
+                <div className="question-top">
+                  <span>QUESTION {String(index + 1).padStart(2, '0')}</span>
+                  <span>1 MARK</span>
+                </div>
+                <h3>{question.q || 'Question text unavailable'}</h3>
+                <div className="option-grid">
+                  {options.map((option, optionIndex) => (
+                    <button
+                      type="button"
+                      className={`option-button ${answers[index] === optionIndex ? 'selected' : ''}`}
+                      key={`${index}-${optionIndex}`}
+                      disabled={submitted || saving}
+                      onClick={() => {
+                        if (submitted || saving) return;
+                        setAnswers((current) => ({
+                          ...current,
+                          [index]: optionIndex
+                        }));
+                      }}
+                    >
+                      <span className="option-letter">
+                        {String.fromCharCode(65 + optionIndex)}
+                      </span>
+                      {String(option)}
+                      {answers[index] === optionIndex && <Check size={15} />}
+                    </button>
+                  ))}
+                </div>
+                {submitted && (
+                  <p className="answer-explanation">{question.explanation || ''}</p>
+                )}
               </div>
-              <h3>{question.q}</h3>
-              <div className="option-grid">
-                {question.options.map((option, optionIndex) => (
-                  <button
-                    type="button"
-                    className={`option-button ${answers[index] === optionIndex ? 'selected' : ''}`}
-                    key={option}
-                    onClick={() =>
-                      !submitted &&
-                      setAnswers((current) => ({
-                        ...current,
-                        [index]: optionIndex
-                      }))
-                    }
-                  >
-                    <span className="option-letter">
-                      {String.fromCharCode(65 + optionIndex)}
-                    </span>
-                    {option}
-                    {answers[index] === optionIndex && <Check size={15} />}
-                  </button>
-                ))}
-              </div>
-              {submitted && (
-                <p className="answer-explanation">{question.explanation}</p>
-              )}
-            </div>
-          ))}
+            );
+          })}
 
           <div className="exam-submit-row">
             <span>
-              {Object.keys(answers).length} of {starterExam.questions.length} answered
+              {answeredCount} of {starterQuestions.length} answered
             </span>
             <button
+              type="button"
               className="primary-button"
-              disabled={!allAnswered || saving}
+              disabled={!allAnswered || saving || submitted}
               onClick={() => {
+                if (!allAnswered || saving || submitted) return;
                 setSubmitted(true);
                 onSubmit(score);
               }}
@@ -1786,23 +2202,27 @@ function PracticeExam({
 
           <div className="result-copy">
             <div className="eyebrow">PRACTICE COMPLETED</div>
-            <h2>{Math.round((result.score / result.total) * 100)}% score</h2>
+            <h2>
+              {result.total > 0
+                ? `${Math.round((result.score / result.total) * 100)}% score`
+                : 'No score available'}
+            </h2>
             <p>{result.message || 'Your attempt has been recorded.'}</p>
             <div className="result-actions">
-              <button className="primary-button" onClick={onReset}>
+              <button type="button" className="primary-button" onClick={onReset}>
                 Try again <ArrowRight size={16} />
               </button>
             </div>
           </div>
 
           <div className="result-review">
-            {starterExam.questions.map((question, index) => (
-              <div key={question.q}>
-                <span className={answers[index] === question.correct ? 'correct' : 'incorrect'}>
-                  {answers[index] === question.correct ? 'CORRECT' : 'REVIEW'}
+            {starterQuestions.map((question, index) => (
+              <div key={question.id ?? `review-${index}`}>
+                <span className={Number.isInteger(answers[index]) && answers[index] === question.correct ? 'correct' : 'incorrect'}>
+                  {Number.isInteger(answers[index]) && answers[index] === question.correct ? 'CORRECT' : 'REVIEW'}
                 </span>
-                <b>{question.q}</b>
-                <p>{question.explanation}</p>
+                <b>{question.q || 'Question text unavailable'}</b>
+                <p>{question.explanation || ''}</p>
               </div>
             ))}
           </div>
@@ -1811,3 +2231,41 @@ function PracticeExam({
     </section>
   );
 }
+
+function getTopicSections(topic) {
+  if (!topic || typeof topic !== 'object') return [];
+
+  const isNonEmpty = (value) => {
+    if (Array.isArray(value)) {
+      return value.some((item) => item !== null && item !== undefined && String(item).trim());
+    }
+    return value !== null && value !== undefined && String(value).trim().length > 0;
+  };
+
+  if (Array.isArray(topic.sections)) {
+    const customSections = topic.sections
+      .filter((section) => section && typeof section === 'object')
+      .map((section) => ({
+        ...section,
+        title: typeof section.title === 'string' ? section.title.trim() : '',
+        content: Array.isArray(section.content)
+          ? section.content.filter((item) => item !== null && item !== undefined && String(item).trim())
+          : section.content
+      }))
+      .filter((section) => section.title && isNonEmpty(section.content));
+
+    if (customSections.length > 0) return customSections;
+  }
+
+  return [
+    { title: 'Definition', type: 'text', content: topic.definition },
+    { title: 'Necessity / Purpose', type: 'text', content: topic.purpose },
+    { title: 'Construction', type: 'text', content: topic.construction },
+    { title: 'Working Principle', type: 'list', content: topic.working },
+    { title: 'Formula', type: 'text', content: topic.formula },
+    { title: 'Applications', type: 'list', content: topic.applications },
+    { title: 'Advantages', type: 'list', content: topic.advantages },
+    { title: 'Disadvantages', type: 'list', content: topic.disadvantages }
+  ].filter((section) => isNonEmpty(section.content));
+}
+
