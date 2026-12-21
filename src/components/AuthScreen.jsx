@@ -535,7 +535,7 @@ export default function AuthScreen({
                   type="button"
                   onClick={() => changeMode('owner-login')}
                 >
-                  Back to owner login
+                 Back to teacher login
                 </button>
               )}
             </div>
