@@ -201,7 +201,7 @@ export default function AuthScreen({
       : mode === 'owner-setup'
       ? 'Claim the owner account'
       : mode === 'owner-login'
-      ? 'Owner access'
+      ? 'Teacher access'
       : mode === 'student-forgot-password'
       ? 'Reset your password'
       : 'Welcome back';
@@ -212,7 +212,7 @@ export default function AuthScreen({
       : mode === 'owner-setup'
       ? 'One-time setup. This option closes after the first owner account is claimed.'
       : mode === 'owner-login'
-      ? 'Private sign-in for the single registered owner.'
+      ? 'Private sign-in for the registered teacher.'
       : mode === 'student-forgot-password'
       ? 'Enter your registered email address to request a recovery link.'
       : 'Sign in with your MAGNETRA email address.';
@@ -315,7 +315,7 @@ export default function AuthScreen({
                 onClick={() => changeMode('owner-login')}
                 type="button"
               >
-                <LockKeyhole size={15} /> Owner
+                <LockKeyhole size={15} /> Teacher
               </button>
             </div>
 
